@@ -66,14 +66,27 @@ web.wasm32.double.release = "./web/libMUJOCO-PHYSICS.web.template_release.wasm32
 [dependencies]
 
 linux.x86_64.single.debug = {
-    "res://bin/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : ""
 }
 linux.x86_64.double.debug = {
-    "res://bin/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : ""
 }
 linux.x86_64.single.release = {
-    "res://bin/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : ""
 }
 linux.x86_64.double.release = {
-    "res://bin/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : ""
+}
+
+windows.x86_64.single.debug = {
+    "res://bin/windows/mujoco.dll" : ""
+}
+windows.x86_64.double.debug = {
+    "res://bin/windows/mujoco.dll" : ""
+}
+windows.x86_64.single.release = {
+    "res://bin/windows/mujoco.dll" : ""
+}
+windows.x86_64.double.release = {
+    "res://bin/windows/mujoco.dll" : ""
 }

@@ -27,6 +27,7 @@ compile_commands.json
 *.os
 *.so
 *.so.*
+*.dll
 *.obj
 *.bc
 *.pyc

@@ -74,9 +74,18 @@ library = env.SharedLibrary(
     source=sources,
 )
 
-copy = env.Install("{}/bin/{}/".format(projectdir, env["platform"]), library)
-mujoco_so = "mujoco/lib/libmujoco.so.{}".format(mujoco_version)
-mujoco_install = env.Install("{}/bin/{}/".format(projectdir, env["platform"]), mujoco_so)
+# With MSVC the library target also produces an import library and an export
+# file; only the shared library itself belongs in the project.
+library_file = [f for f in library if str(f).endswith(env.subst("$SHLIBSUFFIX"))]
+copy = env.Install("{}/bin/{}/".format(projectdir, env["platform"]), library_file)
+# MuJoCo's shared library goes beside the extension, where the extension finds it
+# at load time. On Windows, mujoco.lib (the import library) is what is linked
+# against, and mujoco.dll is what runs.
+if env["platform"] == "windows":
+    mujoco_shared = "mujoco/lib/mujoco.dll"
+else:
+    mujoco_shared = "mujoco/lib/libmujoco.so.{}".format(mujoco_version)
+mujoco_install = env.Install("{}/bin/{}/".format(projectdir, env["platform"]), mujoco_shared)
 
 default_args = [library, copy, mujoco_install]
 Default(*default_args)
