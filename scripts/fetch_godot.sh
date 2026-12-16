@@ -63,6 +63,10 @@ else
 fi
 echo "$sha256  $tmp/$archive" | sha256sum --check --quiet - >&2
 
-unzip -q -o "$tmp/$archive" -d "$dest"
+case "$archive" in
+    # Newer Git for Windows releases have no unzip; Python is already needed for SCons.
+    *win64*) python -I -m zipfile -e "$tmp/$archive" "$dest" ;;
+    *) unzip -q -o "$tmp/$archive" -d "$dest" ;;
+esac
 chmod +x "$binary"
 echo "$binary"

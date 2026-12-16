@@ -201,7 +201,7 @@ Baseline at the end of milestone 3b, on MuJoCo Menagerie (259 files): 13 match, 
 
 ### How it is implemented
 
-- `fetch_mujoco.sh` unpacks the Windows zip (no top-level folder, backslash paths, which `unzip` reports with exit code 1) and puts `mujoco.dll` in `mujoco/lib/` beside `mujoco.lib`.
+- `fetch_mujoco.sh` unpacks the Windows zip (no top-level folder) and puts `mujoco.dll` in `mujoco/lib/` beside `mujoco.lib`. On Windows, both fetch scripts unpack zips with Python's `zipfile`, because newer Git for Windows releases have no `unzip`, and Python is already needed for SCons.
 - `SConstruct` links `mujoco.lib` and copies `mujoco.dll` next to the extension in `project/bin/windows/`. Godot adds an extension's own folder to the DLL search path, as the `$ORIGIN` rpath does on Linux. Only the shared library is copied into the project, not MSVC's `.lib` and `.exp` files.
 - `mujoco_physics.gdextension` lists `mujoco.dll` under `[dependencies]` for Windows x86_64, so exports include it. The Linux entries pointed at `res://bin/` instead of `res://bin/linux/`, where the build puts the library, and were corrected.
 - `fetch_godot.sh` turns its folder argument into an absolute bash path, because bash can't run a program from a backslash path such as CI's `$RUNNER_TEMP`.

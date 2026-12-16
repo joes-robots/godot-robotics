@@ -68,11 +68,10 @@ case "$archive" in
         src="$tmp/mujoco-${version}"
         ;;
     *.zip)
-        # The Windows zip has no top-level folder, and its paths use backslashes,
-        # which unzip handles but reports with exit code 1 (a warning).
+        # The Windows zip has no top-level folder. Python (already needed for SCons)
+        # unpacks it: newer Git for Windows releases have no unzip.
         src="$tmp/mujoco-${version}"
-        unzip -q "$tmp/$archive" -d "$src" 2> /dev/null || [[ $? -eq 1 ]] \
-            || { echo "error: could not unpack $archive." >&2; exit 1; }
+        python -I -m zipfile -e "$tmp/$archive" "$src"
         ;;
 esac
 
