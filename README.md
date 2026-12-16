@@ -24,6 +24,8 @@ Not yet:
 - Actuators, sensors, sites, tendons, constraints and default classes.
 - Any platform other than Linux x86_64.
 
+The order these are planned in is in [docs/roadmap.md](docs/roadmap.md).
+
 MuJoCo simulates only the MuJoCo nodes. It does not replace Godot's own physics engine, and the two do not interact.
 
 ## Requirements
