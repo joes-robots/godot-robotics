@@ -9,6 +9,9 @@
 // MujocoBody is its child body. A body directly under the world (or under plain
 // Node3D nodes below it) is a child of MuJoCo's world body.
 //
+// Its mass and inertia come from its geoms, unless a MujocoInertial under it
+// gives them explicitly.
+//
 // Attributes (see MujocoElement for how they are stored):
 //
 //   mocap   a "motion capture" body: it is not simulated, it goes exactly where

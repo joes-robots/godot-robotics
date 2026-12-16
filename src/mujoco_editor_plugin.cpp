@@ -16,6 +16,7 @@
 
 #include "mujoco_geom.h"
 #include "mujoco_importer.h"
+#include "mujoco_inertial.h"
 #include "mujoco_joint.h"
 #include "mujoco_world.h"
 
@@ -162,6 +163,65 @@ void MujocoJointGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gizmo)
     p_gizmo->add_collision_segments(lines);
 }
 
+// ---- Inertial gizmo ----
+
+bool MujocoInertialGizmoPlugin::_has_gizmo(Node3D *p_node) const
+{
+    return Object::cast_to<MujocoInertial>(p_node) != nullptr;
+}
+
+String MujocoInertialGizmoPlugin::_get_gizmo_name() const
+{
+    return "MujocoInertial";
+}
+
+void MujocoInertialGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gizmo)
+{
+    p_gizmo->clear();
+
+    const MujocoInertial *inertial = Object::cast_to<MujocoInertial>(p_gizmo->get_node_3d());
+    if (!inertial) {
+        return;
+    }
+
+    if (!materials_created) {
+        // Drawn on top (the last-but-one argument), like the joint gizmo.
+        create_material("mujoco_inertial", Color(1.0, 0.65, 0.2), false, true);
+        create_material("mujoco_inertial_unused", Color(0.6, 0.6, 0.6, 0.5), false, true);
+        materials_created = true;
+    }
+
+    // In the inertial node's own frame: the centre of mass is the origin and
+    // the principal axes are the node's axes.
+    const Vector3 h = inertial->get_equivalent_box_half_extents();
+    PackedVector3Array lines;
+    // The box's twelve edges: four along each axis.
+    for (int axis = 0; axis < 3; axis++) {
+        const int u = (axis + 1) % 3;
+        const int v = (axis + 2) % 3;
+        for (const float su : { -1.0f, 1.0f }) {
+            for (const float sv : { -1.0f, 1.0f }) {
+                Vector3 from, to;
+                from[axis] = -h[axis];
+                to[axis] = h[axis];
+                from[u] = to[u] = su * h[u];
+                from[v] = to[v] = sv * h[v];
+                add_line(lines, from, to);
+            }
+        }
+    }
+    // A cross at the centre of mass, a fifth of the box's largest half-side
+    // (and never so small it can't be seen).
+    const float cross = MAX(0.2f * MAX(h.x, MAX(h.y, h.z)), 0.01f);
+    add_line(lines, Vector3(-cross, 0, 0), Vector3(cross, 0, 0));
+    add_line(lines, Vector3(0, -cross, 0), Vector3(0, cross, 0));
+    add_line(lines, Vector3(0, 0, -cross), Vector3(0, 0, cross));
+
+    const char *material = inertial->is_in_effect() ? "mujoco_inertial" : "mujoco_inertial_unused";
+    p_gizmo->add_lines(lines, get_material(material, p_gizmo));
+    p_gizmo->add_collision_segments(lines);
+}
+
 // ---- The plugin, and the import command ----
 
 namespace {
@@ -193,6 +253,8 @@ void MujocoEditorPlugin::_enter_tree()
     add_node_3d_gizmo_plugin(geom_gizmo_plugin);
     joint_gizmo_plugin.instantiate();
     add_node_3d_gizmo_plugin(joint_gizmo_plugin);
+    inertial_gizmo_plugin.instantiate();
+    add_node_3d_gizmo_plugin(inertial_gizmo_plugin);
 
     // The file chooser. MJCF files are often kept outside the project, so it
     // browses the whole file system.
@@ -230,6 +292,8 @@ void MujocoEditorPlugin::_exit_tree()
         result_text = nullptr;
     }
 
+    remove_node_3d_gizmo_plugin(inertial_gizmo_plugin);
+    inertial_gizmo_plugin.unref();
     remove_node_3d_gizmo_plugin(joint_gizmo_plugin);
     joint_gizmo_plugin.unref();
     remove_node_3d_gizmo_plugin(geom_gizmo_plugin);

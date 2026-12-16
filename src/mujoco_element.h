@@ -84,6 +84,9 @@ public:
     // compile to the next.
     int get_mujoco_id() const;
     void set_mujoco_id(int p_id);
+    // Looks this element's id up in a newly compiled model; the world calls it
+    // after every compile. By default, by name among objects of its type.
+    virtual int find_mujoco_id(const mjModel *p_model) const;
 
     // The transform the world should use for this node when building the model.
     // Normally the node's own transform; see MujocoBody for the exception.

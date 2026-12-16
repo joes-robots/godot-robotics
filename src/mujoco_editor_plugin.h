@@ -56,6 +56,26 @@ private:
     bool material_created = false;
 };
 
+// Draws each MujocoInertial in the editor as its equivalent inertia box: the
+// uniform box with the same mass and moments, along its principal axes, as
+// MuJoCo's own viewer shows inertia. A small cross marks the centre of mass.
+// Drawn on top of everything, since it usually sits inside the body's geoms.
+// A greyed version is drawn for an inertial that has no effect.
+class MujocoInertialGizmoPlugin : public godot::EditorNode3DGizmoPlugin {
+    GDCLASS(MujocoInertialGizmoPlugin, godot::EditorNode3DGizmoPlugin);
+
+public:
+    bool _has_gizmo(godot::Node3D *p_node) const override;
+    godot::String _get_gizmo_name() const override;
+    void _redraw(const godot::Ref<godot::EditorNode3DGizmo> &p_gizmo) override;
+
+protected:
+    static void _bind_methods() {}
+
+private:
+    bool materials_created = false;
+};
+
 // Installs the editor additions above while the editor is running, and adds
 // the command Project > Tools > "Import MJCF...".
 //
@@ -81,6 +101,7 @@ protected:
 private:
     godot::Ref<MujocoGeomGizmoPlugin> geom_gizmo_plugin;
     godot::Ref<MujocoJointGizmoPlugin> joint_gizmo_plugin;
+    godot::Ref<MujocoInertialGizmoPlugin> inertial_gizmo_plugin;
 
     godot::EditorFileDialog *file_dialog = nullptr;
     godot::AcceptDialog *result_dialog = nullptr;
