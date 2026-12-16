@@ -190,6 +190,23 @@ An attribute that means nothing in the element's current state (a free joint's a
 
 Baseline at the end of milestone 3b, on MuJoCo Menagerie (259 files): 13 match, 46 differ, 200 failed. Of the failures, 28 are files MuJoCo can't load on their own (parts of other models), and 172 import but do not compile: with mesh geoms and explicit `<inertial>` elements skipped, their moving bodies are left with no mass. Explicit inertials and meshes are therefore the next things real robot models need.
 
+## Milestone 4: Windows build
+
+| # | Decision | Chosen | Alternative | Why |
+|---|----------|--------|-------------|-----|
+| 1 | Compiler | MSVC. | MinGW or clang. | godot-cpp's default on Windows, and MuJoCo's Windows release ships an MSVC import library (`mujoco.lib`). |
+| 2 | Scripts | The existing bash scripts gain a Windows case and run in Git Bash. | PowerShell twins of each script. | One copy of each script's logic. Git Bash has every tool they use, and GitHub's Windows runners have it too. |
+| 3 | Godot for tests | `fetch_godot.sh` downloads the pinned Windows build and prints the path of its console executable. | Installed by hand. | The plain executable doesn't pass Godot's output to the terminal. CI needs the script anyway. |
+| 4 | CI | A `windows-latest` x86_64 job that builds and runs the tests, as Linux does. | Build only. | Bugs that only show up when running on Windows are caught. |
+
+### How it is implemented
+
+- `fetch_mujoco.sh` unpacks the Windows zip (no top-level folder, backslash paths, which `unzip` reports with exit code 1) and puts `mujoco.dll` in `mujoco/lib/` beside `mujoco.lib`.
+- `SConstruct` links `mujoco.lib` and copies `mujoco.dll` next to the extension in `project/bin/windows/`. Godot adds an extension's own folder to the DLL search path, as the `$ORIGIN` rpath does on Linux. Only the shared library is copied into the project, not MSVC's `.lib` and `.exp` files.
+- `mujoco_physics.gdextension` lists `mujoco.dll` under `[dependencies]` for Windows x86_64, so exports include it. The Linux entries pointed at `res://bin/` instead of `res://bin/linux/`, where the build puts the library, and were corrected.
+- `fetch_godot.sh` turns its folder argument into an absolute bash path, because bash can't run a program from a backslash path such as CI's `$RUNNER_TEMP`.
+- The sources compiled under MSVC with no changes, and the test suite passed unchanged on Windows 11.
+
 ## Conventions
 
 - Coordinates: Godot (x, y, z) is MuJoCo (x, -z, y). Godot is y-up, MuJoCo is z-up.

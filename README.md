@@ -22,15 +22,16 @@ Not yet:
 
 - Meshes and explicit body inertia, which most robot models need. Such models currently import but do not simulate.
 - Actuators, sensors, sites, tendons, constraints and default classes.
-- Any platform other than Linux x86_64.
+- Any platform other than Linux x86_64 and Windows x86_64.
 
 MuJoCo simulates only the MuJoCo nodes. It does not replace Godot's own physics engine, and the two do not interact.
 
 ## Requirements
 
-- Linux, x86_64
+- Linux or Windows, x86_64
 - [Godot](https://godotengine.org) 4.7 or newer
-- A C++ compiler, Python 3 and [SCons](https://scons.org)
+- A C++ compiler, Python 3 and [SCons](https://scons.org) (`python -m pip install scons`). On Windows the compiler is MSVC: Visual Studio 2022 or newer, or its Build Tools, with the C++ workload.
+- On Windows, [Git for Windows](https://gitforwindows.org): the scripts below run in its Git Bash.
 - MuJoCo 3.10.0, which a script downloads for you (below)
 
 ## Building
@@ -41,6 +42,8 @@ cd godot-robotics
 scripts/fetch_mujoco.sh   # downloads MuJoCo into ./mujoco
 scons                     # builds the extension into project/bin
 ```
+
+On Windows, run these in Git Bash, and use `python -m SCons` if `scons` isn't on your PATH. MuJoCo's DLL is copied next to the extension in `project/bin/windows/`.
 
 Then open the `project/` folder in Godot.
 
@@ -68,7 +71,10 @@ The node tree is the model: MuJoCo's model is rebuilt from it whenever its struc
 ```sh
 GODOT=/path/to/godot scripts/run_tests.sh               # the test suite
 GODOT=/path/to/godot scripts/survey_mjcf.sh <folder>    # import every MJCF in a folder and compare with MuJoCo
+GODOT="$(scripts/fetch_godot.sh ~/godot)" scripts/run_tests.sh   # download the pinned Godot and use it
 ```
+
+On Windows, point `GODOT` at the console build (`Godot_v4.7.2-stable_win64_console.exe`) so the output reaches the terminal, and write the path with forward slashes. `scripts/fetch_godot.sh` prints that path.
 
 ## How this project is developed
 
