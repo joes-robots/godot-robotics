@@ -206,6 +206,7 @@ Baseline at the end of milestone 3b, on MuJoCo Menagerie (259 files): 13 match, 
 - `mujoco_physics.gdextension` lists `mujoco.dll` under `[dependencies]` for Windows x86_64, so exports include it. The Linux entries pointed at `res://bin/` instead of `res://bin/linux/`, where the build puts the library, and were corrected.
 - `fetch_godot.sh` turns its folder argument into an absolute bash path, because bash can't run a program from a backslash path such as CI's `$RUNNER_TEMP`.
 - The sources compiled under MSVC with no changes, and the test suite passed unchanged on Windows 11.
+- **Engine class bindings under MSVC.** godot-cpp 10 fills its table of engine classes (used to wrap objects the engine hands to C++) from an inline static member in each class header. MSVC runs only some of those, leaving out even `Object`, `Resource` and `Mesh`, so an engine-created object (a mesh loaded from disk, the editor's main panel) arrived in C++ as null with "Cannot find instance binding callbacks". `register_engine_class_bindings()` in `src/register_types.cpp` adds the base classes and the classes the extension receives by hand; anything else falls back to its nearest registered parent. `run_tests.sh` fails if the editor run during the import step reports the error.
 
 ## Conventions
 

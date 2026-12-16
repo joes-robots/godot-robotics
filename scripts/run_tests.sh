@@ -24,7 +24,16 @@ fi
 # finished, so its exit code is ignored; a test that can't find the extension's
 # classes fails with a SCRIPT ERROR instead. The braces keep bash from printing
 # its own "Aborted" message for the crash.
-{ ( "$godot" --headless --path "$project" --import ) > /dev/null 2>&1; } 2> /dev/null || true
+import_output="$( { ( "$godot" --headless --path "$project" --import ) 2>&1; } 2> /dev/null || true)"
+
+# The import runs the editor, which loads the extension's editor plugin. If the
+# extension can't take hold of objects the engine hands it (see
+# register_engine_class_bindings in src/register_types.cpp), it says so here.
+if grep -q "Cannot find instance binding callbacks" <<< "$import_output"; then
+    echo "FAIL  the extension can't wrap engine objects in the editor:"
+    grep "Cannot find instance binding callbacks" <<< "$import_output" | sed 's/^/      /'
+    exit 1
+fi
 
 if [[ $# -gt 0 ]]; then
     tests=("$@")
