@@ -10,12 +10,16 @@ var BOX: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_BOX")
 var CAPSULE: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_CAPSULE")
 var CYLINDER: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_CYLINDER")
 var ELLIPSOID: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_ELLIPSOID")
+var MESH: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_MESH")
 
 
 func run() -> void:
 	check("MujocoImporter is registered", ClassDB.class_exists("MujocoImporter"))
 	test_arm()
 	test_unsupported()
+	test_meshes_and_inertials()
+	test_saving_meshes()
+	test_unused_mesh()
 	test_failures()
 	test_import_string()
 	test_verify()
@@ -156,7 +160,7 @@ func test_unsupported() -> void:
 
 	var text: String = importer.get_report_text()
 	check("reports the skipped geom by name", text.contains("ground: ") and text.contains("height field"))
-	check("reports the explicit inertial", text.contains("base: ") and text.contains("<inertial>"))
+	check("the explicit inertial is imported, not reported", world.get_node_or_null("base/Inertial") != null and not text.contains("<inertial>"))
 	check("reports gravity compensation", text.contains("gravcomp"))
 	check("reports unsupported geom attributes", text.contains("pad: ") and text.contains("condim") and text.contains("margin"))
 	check("reports unsupported joint attributes", text.contains("pivot: ") and text.contains("actuatorfrcrange"))
@@ -171,7 +175,104 @@ func test_unsupported() -> void:
 		well_formed = well_formed and entry.has("kind") and entry.has("element") and entry.has("message")
 	check("every report entry has a kind, an element and a message", well_formed and not report.is_empty())
 	var kinds := report_kinds(importer)
-	check("entries are classified", kinds.get("skipped_element", 0) == 5 and kinds.get("skipped_attribute", 0) == 5)
+	check("entries are classified", kinds.get("skipped_element", 0) == 5 and kinds.get("skipped_attribute", 0) == 4)
+	world.free()
+
+
+func test_meshes_and_inertials() -> void:
+	var importer: Object = ClassDB.instantiate("MujocoImporter")
+	var world: Node3D = importer.import_file("res://tests/models/mesh.xml")
+	check("a model with meshes and inertials imports", world != null and importer.get_error().is_empty())
+	if world == null:
+		print(importer.get_error())
+		return
+	check("with nothing left out", importer.get_report().is_empty())
+	check("has_meshes says it made meshes", importer.has_meshes())
+
+	# Inertials: a MujocoInertial under the body, from the compiled model.
+	var cart_inertial: Node3D = world.get_node_or_null("cart/Inertial")
+	check("an <inertial> becomes a MujocoInertial", cart_inertial != null and cart_inertial.get_class() == "MujocoInertial")
+	check_near("its mass", cart_inertial.mass, 3.0, 1e-9)
+	# MuJoCo (0.1, 0.05, 0) is Godot (0.1, 0, -0.05).
+	check("its centre of mass, converted", cart_inertial.position.is_equal_approx(Vector3(0.1, 0, -0.05)))
+	check("a full inertia matrix arrives as principal axes (a rotated node)", not cart_inertial.basis.is_equal_approx(Basis.IDENTITY))
+	var plate_inertial: Node3D = world.get_node("plate/Inertial")
+	# diaginertia="0.1 0.1 0.2" about MuJoCo's x, y, z is (0.1, 0.2, 0.1) about Godot's.
+	check("diagonal moments, in Godot's axis order", plate_inertial.inertia.is_equal_approx(Vector3(0.1, 0.2, 0.1)))
+	check("a body without <inertial> gets none", world.get_node_or_null("crate/Inertial") == null)
+
+	# Mesh geoms.
+	var hull: Node3D = world.get_node("cart/hull")
+	check("a mesh geom", hull.shape == MESH and hull.mesh is ArrayMesh)
+	check("its mesh is named after the asset", hull.mesh.resource_name == "wedge")
+	# The wedge is 1 x 0.5 x 1 in its file, scaled by 0.5, so 0.5 x 0.25 x 0.5,
+	# but turned to its principal axes: compare the sorted extents.
+	var extents: Array = [hull.mesh.get_aabb().size.x, hull.mesh.get_aabb().size.y, hull.mesh.get_aabb().size.z]
+	extents.sort()
+	check("its vertices are scaled", is_equal_approx(extents[0], 0.25) and extents[2] <= 0.71)
+	check("an unnamed mesh is named after its file", world.get_node("cart/Geom").mesh.resource_name == "block")
+	var crate_a: Node3D = world.get_node("crate/crate_a")
+	var crate_b: Node3D = world.get_node("crate/crate_b")
+	check("geoms sharing a mesh share one resource", crate_a.mesh == crate_b.mesh and crate_a.mesh != null)
+	check("the asset's inertia setting", crate_a.mesh_inertia == 3)
+	check("and maxhullvert", crate_a.max_hull_vertices == 4)
+	check("defaults are not stored", not hull.has_override("mesh_inertia") and not hull.has_override("max_hull_vertices"))
+
+	add(root, world, "Meshes")
+	world.paused = true
+	check("the imported world compiles (the plate's moments on the limit included)", world.is_compiled())
+	world.step(100)
+	check("and simulates", not world.has_simulation_error())
+	world.free()
+
+
+func test_saving_meshes() -> void:
+	var importer: Object = ClassDB.instantiate("MujocoImporter")
+	var world: Node3D = importer.import_file("res://tests/models/mesh.xml")
+	var directory := "user://test_import_meshes"
+	check("save_meshes succeeds", importer.save_meshes(directory) == OK)
+	for mesh_name in ["wedge", "block", "tetra"]:
+		check("%s is saved" % mesh_name, FileAccess.file_exists(directory.path_join(mesh_name + ".res")))
+	var hull: Node3D = world.get_node("cart/hull")
+	check("the geoms now use the saved files", hull.mesh.resource_path == directory.path_join("wedge.res"))
+
+	var scene := PackedScene.new()
+	scene.pack(world)
+	var scene_path := "user://test_import_meshes.tscn"
+	ResourceSaver.save(scene, scene_path)
+	var text := FileAccess.get_file_as_string(scene_path)
+	check("the scene refers to the mesh files", text.contains("wedge.res") and text.contains("ext_resource"))
+	check("and doesn't embed them", not text.contains('[sub_resource type="ArrayMesh"'))
+
+	# A second save doesn't overwrite the first.
+	check("saving again succeeds", importer.save_meshes(directory) == OK)
+	check("into numbered files", FileAccess.file_exists(directory.path_join("wedge_2.res")))
+
+	for file in DirAccess.get_files_at(directory):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(directory.path_join(file)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(directory))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(scene_path))
+	world.free()
+
+	# A model without meshes saves nothing, and makes no folder.
+	var plain: Object = ClassDB.instantiate("MujocoImporter")
+	var arm: Node3D = plain.import_file("res://tests/models/arm.xml")
+	check("no meshes, has_meshes says so", not plain.has_meshes())
+	check("and save_meshes makes no folder", plain.save_meshes("user://test_no_meshes") == OK and not DirAccess.dir_exists_absolute("user://test_no_meshes"))
+	arm.free()
+
+
+func test_unused_mesh() -> void:
+	var importer: Object = ClassDB.instantiate("MujocoImporter")
+	var world: Node3D = importer.import_string("""
+		<mujoco>
+			<asset>
+				<mesh name="used" vertex="0 0 0  1 0 0  0 1 0  0 0 1"/>
+				<mesh name="spare" vertex="0 0 0  1 0 0  0 1 0  0 0 1"/>
+			</asset>
+			<worldbody><geom type="mesh" mesh="used"/></worldbody>
+		</mujoco>""")
+	check("an unused mesh is reported", importer.get_report_text().contains("1 mesh was left out"))
 	world.free()
 
 
@@ -294,7 +395,6 @@ func test_verify() -> void:
 	fields = difference_fields(differences)
 	check("the skipped geom shows as a difference in counts", fields.has("ngeom"))
 	check("the skipped actuators too", fields.has("nu"))
-	check("and the explicit inertial as a difference in mass", fields.has("body_mass"))
 	var well_formed := true
 	for entry in differences:
 		well_formed = well_formed and entry.has("field") and entry.has("message") and entry.has("count") and entry.has("max_difference")

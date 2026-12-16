@@ -336,6 +336,16 @@ void MujocoEditorPlugin::import_mjcf(const String &p_path)
     const String directory = local_path.begins_with("res://") ? local_path.get_base_dir() : String("res://");
     const String scene_path = unused_scene_path(directory, p_path.get_file().get_basename());
 
+    // Meshes go into a folder of their own beside the scene, and are saved
+    // first, so the scene refers to them instead of embedding them.
+    const String meshes_directory = scene_path.get_basename() + String("_meshes");
+    const bool has_meshes = importer->has_meshes();
+    if (has_meshes && importer->save_meshes(meshes_directory) != OK) {
+        memdelete(world);
+        show_result(String("[b]Could not save the meshes in ") + escape_bbcode(meshes_directory) + String("[/b]"));
+        return;
+    }
+
     Ref<PackedScene> scene;
     scene.instantiate();
     Error result = scene->pack(world);
@@ -353,7 +363,11 @@ void MujocoEditorPlugin::import_mjcf(const String &p_path)
     EditorInterface::get_singleton()->open_scene_from_path(scene_path);
 
     // The outcome. [ul] makes a bulleted list, one item per line.
-    String text = String("[b]Imported ") + file_name + String("[/b]\nSaved as ") + escape_bbcode(scene_path) + String("\n\n");
+    String text = String("[b]Imported ") + file_name + String("[/b]\nSaved as ") + escape_bbcode(scene_path) + String("\n");
+    if (has_meshes) {
+        text += String("Meshes saved in ") + escape_bbcode(meshes_directory) + String("\n");
+    }
+    text += "\n";
 
     const Array report = importer->get_report();
     if (report.is_empty()) {

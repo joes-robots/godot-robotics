@@ -1,14 +1,19 @@
 #include "mujoco_importer.h"
 
 #include <cmath>
+#include <map>
 #include <set>
 
+#include <godot_cpp/classes/dir_access.hpp>
+#include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
+#include <godot_cpp/classes/resource_saver.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 
 #include "mujoco_body.h"
 #include "mujoco_convert.h"
 #include "mujoco_geom.h"
+#include "mujoco_inertial.h"
 #include "mujoco_joint.h"
 #include "mujoco_options.h"
 #include "mujoco_verify.h"
@@ -63,6 +68,8 @@ void MujocoImporter::_bind_methods()
     ClassDB::bind_method(D_METHOD("verify_file", "world", "path"), &MujocoImporter::verify_file);
     ClassDB::bind_method(D_METHOD("verify_string", "world", "xml"), &MujocoImporter::verify_string);
     ClassDB::bind_static_method("MujocoImporter", D_METHOD("differences_to_text", "differences"), &MujocoImporter::differences_to_text);
+    ClassDB::bind_method(D_METHOD("save_meshes", "directory"), &MujocoImporter::save_meshes);
+    ClassDB::bind_method(D_METHOD("has_meshes"), &MujocoImporter::has_meshes);
 }
 
 String MujocoImporter::get_error() const
@@ -145,9 +152,21 @@ MujocoWorld *MujocoImporter::build(mjSpec *p_spec, const String &p_fallback_name
     const bool is_named = !model_name.is_empty() && model_name != String("MuJoCo Model");
     world->set_name((is_named ? model_name : p_fallback_name).validate_node_name());
 
+    meshes.assign(size_t(model->nmesh), Ref<ArrayMesh>());
     import_options(world, model);
     import_children(world, world, mjs_findBody(p_spec, "world"), model);
     report_other_elements(p_spec);
+
+    // Meshes are imported as the geoms that use them are. One that no imported
+    // geom uses (an unused asset, or a mesh only a skipped geom used) is gone.
+    int unused_meshes = 0;
+    for (const Ref<ArrayMesh> &mesh : meshes) {
+        unused_meshes += mesh.is_null() ? 1 : 0;
+    }
+    if (unused_meshes > 0) {
+        add_report("skipped_element", "", itos(unused_meshes) + String(unused_meshes == 1 ? " mesh was" : " meshes were")
+                + String(" left out: no imported geom uses ") + String(unused_meshes == 1 ? "it." : "them."));
+    }
 
     mj_deleteModel(model);
     mj_deleteSpec(p_spec);
@@ -245,14 +264,32 @@ void MujocoImporter::import_body(Node *p_parent, MujocoWorld *p_world, mjsBody *
     body->set_transform(mujoco_convert::to_godot(&p_model->body_pos[3 * id], &p_model->body_quat[4 * id]));
     set_if_different(body, "mocap", p_model->body_mocapid[id] >= 0);
 
-    if (p_body->explicitinertial) {
-        add_report("skipped_attribute", name, "The body gives its mass and inertia explicitly (<inertial>), which is not supported; they are computed from its geoms instead.");
+    // The body's mass and inertia come from an <inertial> element if it has
+    // one, unless the compiler is told to always use the geoms (or never to).
+    const int inertia_from_geoms = mjs_getSpec(p_body->element)->compiler.inertiafromgeom;
+    if (inertia_from_geoms == mjINERTIAFROMGEOM_FALSE || (inertia_from_geoms == mjINERTIAFROMGEOM_AUTO && p_body->explicitinertial)) {
+        import_inertial(body, p_world, id, p_model);
     }
     if (p_body->gravcomp != 0) {
         add_report("skipped_attribute", name, "Gravity compensation (gravcomp) is not supported.");
     }
 
     import_children(body, p_world, p_body, p_model);
+}
+
+void MujocoImporter::import_inertial(Node *p_parent, MujocoWorld *p_world, int p_body_id, const mjModel *p_model)
+{
+    // <inertial> has no name of its own in MJCF.
+    MujocoInertial *inertial = memnew(MujocoInertial);
+    inertial->set_name("Inertial");
+    p_parent->add_child(inertial, true);
+    inertial->set_owner(p_world);
+    // MuJoCo has already turned fullinertia into principal moments and axes.
+    inertial->set_transform(mujoco_convert::to_godot(&p_model->body_ipos[3 * p_body_id], &p_model->body_iquat[4 * p_body_id]));
+    set_if_different(inertial, "mass", p_model->body_mass[p_body_id]);
+    // MuJoCo's moments about x, y, z are Godot's about x, z, y.
+    const mjtNum *moments = &p_model->body_inertia[3 * p_body_id];
+    set_if_different(inertial, "inertia", Vector3(moments[0], moments[2], moments[1]));
 }
 
 void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *p_geom, const mjModel *p_model)
@@ -266,17 +303,31 @@ void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *
 
     const int shape = p_model->geom_type[id];
     const bool supported = shape == mjGEOM_PLANE || shape == mjGEOM_SPHERE || shape == mjGEOM_CAPSULE
-            || shape == mjGEOM_ELLIPSOID || shape == mjGEOM_CYLINDER || shape == mjGEOM_BOX;
+            || shape == mjGEOM_ELLIPSOID || shape == mjGEOM_CYLINDER || shape == mjGEOM_BOX || shape == mjGEOM_MESH;
     if (!supported) {
-        const char *shape_name = shape == mjGEOM_MESH ? "mesh" : shape == mjGEOM_HFIELD ? "height field" : "this kind of";
+        const char *shape_name = shape == mjGEOM_HFIELD ? "height field" : shape == mjGEOM_SDF ? "signed distance field" : "this kind of";
         add_report("skipped_element", name, String("Geoms of ") + shape_name + String(" shape are not supported; the geom was skipped. Its body is missing its mass and collision."));
         return;
     }
 
     MujocoGeom *geom = memnew(MujocoGeom);
     add_node(p_parent, p_world, geom, p_geom->element, "Geom");
+    // For a mesh geom this is the mesh's centre of mass and principal axes,
+    // where MuJoCo moves a compiled mesh geom to; see get_mesh.
     geom->set_transform(mujoco_convert::to_godot(&p_model->geom_pos[3 * id], &p_model->geom_quat[4 * id]));
     set_if_different(geom, "shape", shape);
+
+    if (shape == mjGEOM_MESH) {
+        const int mesh_id = p_model->geom_dataid[id];
+        geom->set("mesh", get_mesh(mesh_id, p_model));
+
+        // The asset's settings, from the spec (the compiled model doesn't keep them).
+        mjsMesh *asset = mjs_asMesh(mjs_findElement(mjs_getSpec(p_geom->element), mjOBJ_MESH, mj_id2name(p_model, mjOBJ_MESH, mesh_id)));
+        if (asset) {
+            set_if_different(geom, "mesh_inertia", int(asset->inertia));
+            set_if_different(geom, "max_hull_vertices", asset->maxhullvert);
+        }
+    }
 
     // The compiled size, laid out as MujocoGeom's size attributes (see there).
     const mjtNum *size = &p_model->geom_size[3 * id];
@@ -328,6 +379,7 @@ void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *
     if (p_geom->gap != defaults.gap) unsupported.push_back("gap");
     if (p_geom->group != defaults.group) unsupported.push_back("group");
     if (p_geom->fluid_ellipsoid != defaults.fluid_ellipsoid) unsupported.push_back("fluidshape");
+    if (p_geom->typeinertia != defaults.typeinertia) unsupported.push_back("shellinertia");
     if (!String::utf8(mjs_getString(p_geom->material)).is_empty()) unsupported.push_back("material");
     if (!unsupported.is_empty()) {
         add_report("skipped_attribute", name, String("Not supported, so MuJoCo's defaults are used: ") + String(", ").join(unsupported) + String("."));
@@ -395,6 +447,130 @@ void MujocoImporter::import_joint(Node *p_parent, MujocoWorld *p_world, mjsJoint
     }
 }
 
+// ---- Meshes ----
+
+Ref<ArrayMesh> MujocoImporter::get_mesh(int p_mesh_id, const mjModel *p_model)
+{
+    if (meshes[p_mesh_id].is_valid()) {
+        return meshes[p_mesh_id];
+    }
+
+    // The vertices stay as MuJoCo compiled them: scaled, and moved to the
+    // mesh's centre of mass and principal axes, not back to the frame of the
+    // file they came from. Rotating them back in single precision moves them
+    // by rounding, and a convex hull with coplanar faces can come out
+    // differently from that, changing contacts. Kept as they are, rebuilding
+    // gives MuJoCo almost exactly its own numbers, and the simulation matches.
+    // So an imported mesh's origin is its centre of mass, not its file's origin.
+    const float *vertices = &p_model->mesh_vert[3 * p_model->mesh_vertadr[p_mesh_id]];
+    const float *normals = &p_model->mesh_normal[3 * p_model->mesh_normaladr[p_mesh_id]];
+    const int *faces = &p_model->mesh_face[3 * p_model->mesh_faceadr[p_mesh_id]];
+    const int *face_normals = &p_model->mesh_facenormal[3 * p_model->mesh_faceadr[p_mesh_id]];
+    const int vertex_count = p_model->mesh_vertnum[p_mesh_id];
+    const int normal_count = p_model->mesh_normalnum[p_mesh_id];
+
+    // The first vertex_count vertices are MuJoCo's, in MuJoCo's order. Turning
+    // the mesh back into MuJoCo's form (MujocoGeom::mesh_to_mujoco) numbers
+    // positions in order of first appearance, so it gives MuJoCo the same list
+    // back, which keeps the convex hull, and so contacts, the same. For smooth
+    // shading Godot wants one normal per vertex: a corner whose normal differs
+    // from the first one seen at its vertex gets a copy, after those.
+    PackedVector3Array godot_vertices;
+    PackedVector3Array godot_normals;
+    godot_vertices.resize(vertex_count);
+    godot_normals.resize(vertex_count);
+    for (int v = 0; v < vertex_count; v++) {
+        const mjtNum vertex[3] = { vertices[3 * v], vertices[3 * v + 1], vertices[3 * v + 2] };
+        godot_vertices[v] = mujoco_convert::to_godot(vertex);
+        godot_normals[v] = Vector3(0, 1, 0);
+    }
+    const auto godot_normal = [&](int p_normal) {
+        if (p_normal < 0 || p_normal >= normal_count) {
+            return Vector3(0, 1, 0);
+        }
+        const mjtNum normal[3] = { normals[3 * p_normal], normals[3 * p_normal + 1], normals[3 * p_normal + 2] };
+        return mujoco_convert::to_godot(normal).normalized();
+    };
+    std::vector<int> first_normal(size_t(vertex_count), -1);
+    std::map<std::pair<int, int>, int> copies;
+    PackedInt32Array indices;
+    for (int f = 0; f < p_model->mesh_facenum[p_mesh_id]; f++) {
+        // MuJoCo's faces are counterclockwise seen from outside, Godot's clockwise.
+        for (const int k : { 0, 2, 1 }) {
+            const int v = faces[3 * f + k];
+            const int n = face_normals[3 * f + k];
+            ERR_CONTINUE(v < 0 || v >= vertex_count);
+            int index = v;
+            if (first_normal[v] < 0) {
+                first_normal[v] = n;
+                godot_normals[v] = godot_normal(n);
+            } else if (first_normal[v] != n) {
+                const auto copy = copies.emplace(std::make_pair(v, n), int(godot_vertices.size()));
+                if (copy.second) {
+                    godot_vertices.push_back(godot_vertices[v]);
+                    godot_normals.push_back(godot_normal(n));
+                }
+                index = copy.first->second;
+            }
+            indices.push_back(index);
+        }
+    }
+
+    Array arrays;
+    arrays.resize(Mesh::ARRAY_MAX);
+    arrays[Mesh::ARRAY_VERTEX] = godot_vertices;
+    arrays[Mesh::ARRAY_NORMAL] = godot_normals;
+    arrays[Mesh::ARRAY_INDEX] = indices;
+    Ref<ArrayMesh> mesh;
+    mesh.instantiate();
+    mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+    // MuJoCo names a mesh after its file if the MJCF doesn't name it.
+    const char *name = mj_id2name(p_model, mjOBJ_MESH, p_mesh_id);
+    mesh->set_name(name && name[0] ? String::utf8(name) : String("mesh") + itos(p_mesh_id));
+    meshes[p_mesh_id] = mesh;
+    return mesh;
+}
+
+Error MujocoImporter::save_meshes(const String &p_directory)
+{
+    if (!has_meshes()) {
+        return OK; // nothing to save, and no folder to make
+    }
+    Error result = DirAccess::make_dir_recursive_absolute(p_directory);
+    ERR_FAIL_COND_V_MSG(result != OK, result, String("Could not create ") + p_directory);
+    for (const Ref<ArrayMesh> &mesh : meshes) {
+        if (mesh.is_null()) {
+            continue;
+        }
+        // Named after the mesh; numbered if that file exists already.
+        const String base = mesh->get_name().validate_filename();
+        String path = p_directory.path_join(base + String(".res"));
+        for (int i = 2; FileAccess::file_exists(path); i++) {
+            path = p_directory.path_join(base + String("_") + itos(i) + String(".res"));
+        }
+        const Error saved = ResourceSaver::get_singleton()->save(mesh, path);
+        if (saved != OK) {
+            ERR_PRINT(String("Could not save ") + path);
+            result = saved;
+            continue;
+        }
+        // From now on the mesh is that file, so a scene that uses it refers
+        // to the file instead of embedding a copy.
+        mesh->take_over_path(path);
+    }
+    return result;
+}
+
+bool MujocoImporter::has_meshes() const
+{
+    for (const Ref<ArrayMesh> &mesh : meshes) {
+        if (mesh.is_valid()) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // ---- Everything else in the file ----
 
 void MujocoImporter::report_other_elements(mjSpec *p_spec)
@@ -409,7 +585,6 @@ void MujocoImporter::report_other_elements(mjSpec *p_spec)
         { mjOBJ_SITE, "site", "sites" },
         { mjOBJ_CAMERA, "camera", "cameras" },
         { mjOBJ_LIGHT, "light", "lights" },
-        { mjOBJ_MESH, "mesh", "meshes" },
         { mjOBJ_HFIELD, "height field", "height fields" },
         { mjOBJ_TEXTURE, "texture", "textures" },
         { mjOBJ_MATERIAL, "material", "materials" },
@@ -456,6 +631,10 @@ void MujocoImporter::report_other_elements(mjSpec *p_spec)
     // Compiler settings that change masses after the fact.
     if (p_spec->compiler.settotalmass > 0 || p_spec->compiler.boundmass > 0 || p_spec->compiler.boundinertia > 0) {
         add_report("skipped_attribute", "", "The compiler's mass adjustments (settotalmass, boundmass, boundinertia) are not supported; masses will differ.");
+    }
+    // Geom groups aren't imported, so every geom counts towards its body's mass.
+    if (p_spec->compiler.inertiagrouprange[0] != 0 || p_spec->compiler.inertiagrouprange[1] != mjNGROUP - 1) {
+        add_report("skipped_attribute", "", "The compiler's inertiagrouprange is not supported: every geom counts towards its body's mass, and masses may differ.");
     }
 }
 

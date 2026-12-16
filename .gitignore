@@ -29,6 +29,8 @@ compile_commands.json
 *.so.*
 *.dll
 *.obj
+# ...but not the test meshes.
+!project/tests/models/meshes/*.obj
 *.bc
 *.pyc
 *.dblite

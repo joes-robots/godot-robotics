@@ -1,5 +1,8 @@
 #pragma once
 
+#include <vector>
+
+#include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/node.hpp>
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
@@ -10,8 +13,8 @@ class MujocoWorld;
 class MujocoElement;
 
 // Reads an MJCF file (MuJoCo's XML format) into the same nodes you would build
-// by hand: a MujocoWorld with MujocoBody, MujocoGeom and MujocoJoint nodes
-// below it.
+// by hand: a MujocoWorld with MujocoBody, MujocoGeom, MujocoJoint and
+// MujocoInertial nodes below it.
 //
 //   var importer := MujocoImporter.new()
 //   var world := importer.import_file("res://robot.xml")
@@ -28,6 +31,13 @@ class MujocoElement;
 //
 // What it leaves out. Anything there is no node or attribute for is skipped,
 // never approximated, and listed in the report.
+//
+// Meshes. Each mesh the file's geoms use becomes an ArrayMesh, shared by the
+// geoms that use it. Its vertices are as MuJoCo compiled them: centred on the
+// mesh's centre of mass and turned to its principal axes (not in the mesh
+// file's own frame), which keeps the rebuilt model's contacts the same. They are held in memory
+// (embedded in the world) until save_meshes() writes them to files, which the
+// editor's Import MJCF command does before saving the scene.
 class MujocoImporter : public godot::RefCounted {
     GDCLASS(MujocoImporter, godot::RefCounted);
 
@@ -62,6 +72,15 @@ public:
     // Differences as text, one line each; "No differences." for an empty array.
     static godot::String differences_to_text(const godot::Array &p_differences);
 
+    // Saves the meshes of the last import as binary resources (.res), one per
+    // mesh, named after it, in p_directory (created if need be). The imported
+    // geoms then refer to the files instead of embedding the meshes, so a
+    // scene saved afterwards stays small. Existing files are not overwritten:
+    // a name already taken is numbered.
+    godot::Error save_meshes(const godot::String &p_directory);
+    // True if the last import made any meshes.
+    bool has_meshes() const;
+
 protected:
     static void _bind_methods();
 
@@ -70,6 +89,9 @@ private:
 
     godot::String error;
     godot::Array report;
+    // The ArrayMesh made for each mesh of the compiled model, by mesh id;
+    // invalid for a mesh no imported geom uses.
+    std::vector<godot::Ref<godot::ArrayMesh>> meshes;
 
     MujocoWorld *build(mjSpec *p_spec, const godot::String &p_fallback_name);
     void import_options(MujocoWorld *p_world, const mjModel *p_model);
@@ -77,6 +99,9 @@ private:
     void import_body(godot::Node *p_parent, MujocoWorld *p_world, mjsBody *p_body, const mjModel *p_model);
     void import_geom(godot::Node *p_parent, MujocoWorld *p_world, mjsGeom *p_geom, const mjModel *p_model);
     void import_joint(godot::Node *p_parent, MujocoWorld *p_world, mjsJoint *p_joint, const mjModel *p_model);
+    void import_inertial(godot::Node *p_parent, MujocoWorld *p_world, int p_body_id, const mjModel *p_model);
+    // The ArrayMesh for mesh p_mesh_id of p_model, made on first use.
+    godot::Ref<godot::ArrayMesh> get_mesh(int p_mesh_id, const mjModel *p_model);
     void report_other_elements(mjSpec *p_spec);
 
     // Adds p_node under p_parent, named after p_element (or p_default_name if
