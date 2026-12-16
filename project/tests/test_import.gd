@@ -9,6 +9,7 @@ var PLANE: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_PLANE")
 var BOX: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_BOX")
 var CAPSULE: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_CAPSULE")
 var CYLINDER: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_CYLINDER")
+var ELLIPSOID: int = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_ELLIPSOID")
 
 
 func run() -> void:
@@ -112,6 +113,9 @@ func test_arm() -> void:
 	# Mocap.
 	check("mocap body", world.get_node("target").mocap == true and not upper.has_override("mocap"))
 	check("cylinder", world.get_node("target/Geom").shape == CYLINDER)
+	# size="0.1 0.2 0.3" along MuJoCo x, y, z is (0.1, 0.3, 0.2) along Godot's.
+	var egg: Node3D = world.get_node("target/egg")
+	check("ellipsoid radii are laid out along Godot's axes", egg.shape == ELLIPSOID and egg.radii.is_equal_approx(Vector3(0.1, 0.3, 0.2)))
 
 	# Names: the compiled model keeps the file's names.
 	check("a top-level element needs no name override", upper.get("mujoco_name") == "" and upper.get_mujoco_name() == "upper")
@@ -119,7 +123,7 @@ func test_arm() -> void:
 	add(root, world, "arm")
 	check("the imported world compiles", world.is_compiled() and world.get_compile_error().is_empty())
 	var elements := mjcf_elements(world.to_mjcf())
-	for original_name in ["floor", "upper", "lower", "tip", "shoulder", "elbow", "extend", "upper_geom", "ball", "ball_free", "target"]:
+	for original_name in ["floor", "upper", "lower", "tip", "shoulder", "elbow", "extend", "upper_geom", "ball", "ball_free", "target", "egg"]:
 		check("the compiled model has '%s' under its original name" % original_name, elements.has(original_name))
 
 	# Report: the default class, and nothing else.
@@ -148,10 +152,10 @@ func test_unsupported() -> void:
 	check("the body, joint and box are imported", world.get_node_or_null("base") != null
 			and world.get_node_or_null("base/pivot") != null and world.get_node_or_null("base/pad") != null)
 	# What isn't is left out, not approximated.
-	check("the ellipsoid geom is skipped, not replaced", world.get_node_or_null("base/egg") == null and world.get_node("base").get_child_count() == 2)
+	check("the height field geom is skipped, not replaced", world.get_node_or_null("ground") == null and world.get_child_count() == 1)
 
 	var text: String = importer.get_report_text()
-	check("reports the skipped geom by name", text.contains("egg: ") and text.contains("ellipsoid"))
+	check("reports the skipped geom by name", text.contains("ground: ") and text.contains("height field"))
 	check("reports the explicit inertial", text.contains("base: ") and text.contains("<inertial>"))
 	check("reports gravity compensation", text.contains("gravcomp"))
 	check("reports unsupported geom attributes", text.contains("pad: ") and text.contains("condim") and text.contains("margin"))
@@ -167,7 +171,7 @@ func test_unsupported() -> void:
 		well_formed = well_formed and entry.has("kind") and entry.has("element") and entry.has("message")
 	check("every report entry has a kind, an element and a message", well_formed and not report.is_empty())
 	var kinds := report_kinds(importer)
-	check("entries are classified", kinds.get("skipped_element", 0) == 4 and kinds.get("skipped_attribute", 0) == 5)
+	check("entries are classified", kinds.get("skipped_element", 0) == 5 and kinds.get("skipped_attribute", 0) == 5)
 	world.free()
 
 

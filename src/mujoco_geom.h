@@ -24,6 +24,7 @@ class MeshInstance3D;
 //   half_length       capsule, cylinder: half the length of the straight part,
 //                     which runs along the geom's local y.
 //   half_extents      box: half its size along x, y, z.
+//   radii             ellipsoid: its radius along x, y, z.
 //   plane_half_size   plane: half its size along x (x) and along z (y).
 //                     0 means infinite in that direction.
 //   grid_spacing      plane: spacing of the grid lines MuJoCo's own viewer
@@ -57,6 +58,7 @@ public:
         SHAPE_PLANE = mjGEOM_PLANE,
         SHAPE_SPHERE = mjGEOM_SPHERE,
         SHAPE_CAPSULE = mjGEOM_CAPSULE,
+        SHAPE_ELLIPSOID = mjGEOM_ELLIPSOID,
         SHAPE_CYLINDER = mjGEOM_CYLINDER,
         SHAPE_BOX = mjGEOM_BOX,
     };

@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include <godot_cpp/classes/array_mesh.hpp>
 #include <godot_cpp/classes/box_mesh.hpp>
 #include <godot_cpp/classes/capsule_mesh.hpp>
 #include <godot_cpp/classes/cylinder_mesh.hpp>
@@ -27,6 +28,7 @@ enum Attribute {
     RADIUS,
     HALF_LENGTH,
     HALF_EXTENTS,
+    RADII,
     PLANE_HALF_SIZE,
     GRID_SPACING,
     COLOR,
@@ -41,10 +43,11 @@ enum Attribute {
 };
 
 const MujocoAttribute ATTRIBUTES[] = {
-    { "shape", Variant::INT, PROPERTY_HINT_ENUM, "Plane:0,Sphere:2,Capsule:3,Cylinder:5,Box:6" },
+    { "shape", Variant::INT, PROPERTY_HINT_ENUM, "Plane:0,Sphere:2,Capsule:3,Ellipsoid:4,Cylinder:5,Box:6" },
     { "radius", Variant::FLOAT, PROPERTY_HINT_NONE, "" },
     { "half_length", Variant::FLOAT, PROPERTY_HINT_NONE, "" },
     { "half_extents", Variant::VECTOR3, PROPERTY_HINT_NONE, "" },
+    { "radii", Variant::VECTOR3, PROPERTY_HINT_NONE, "" },
     { "plane_half_size", Variant::VECTOR2, PROPERTY_HINT_NONE, "" },
     { "grid_spacing", Variant::FLOAT, PROPERTY_HINT_NONE, "" },
     { "color", Variant::COLOR, PROPERTY_HINT_NONE, "" },
@@ -60,7 +63,7 @@ const MujocoAttribute ATTRIBUTES[] = {
 static_assert(sizeof(ATTRIBUTES) / sizeof(ATTRIBUTES[0]) == ATTRIBUTE_COUNT, "ATTRIBUTES and enum Attribute must match");
 
 // The enum hint above spells out MuJoCo's values.
-static_assert(mjGEOM_PLANE == 0 && mjGEOM_SPHERE == 2 && mjGEOM_CAPSULE == 3 && mjGEOM_CYLINDER == 5 && mjGEOM_BOX == 6);
+static_assert(mjGEOM_PLANE == 0 && mjGEOM_SPHERE == 2 && mjGEOM_CAPSULE == 3 && mjGEOM_ELLIPSOID == 4 && mjGEOM_CYLINDER == 5 && mjGEOM_BOX == 6);
 
 bool is_size_attribute(int p_index) {
     return p_index >= RADIUS && p_index <= GRID_SPACING;
@@ -76,6 +79,7 @@ void MujocoGeom::_bind_methods()
     BIND_ENUM_CONSTANT(SHAPE_PLANE);
     BIND_ENUM_CONSTANT(SHAPE_SPHERE);
     BIND_ENUM_CONSTANT(SHAPE_CAPSULE);
+    BIND_ENUM_CONSTANT(SHAPE_ELLIPSOID);
     BIND_ENUM_CONSTANT(SHAPE_CYLINDER);
     BIND_ENUM_CONSTANT(SHAPE_BOX);
 
@@ -98,12 +102,13 @@ const MujocoAttribute *MujocoGeom::get_attribute_table(int &r_count) const
 
 // Which size attributes each shape uses:
 //
-//                     sphere  capsule  cylinder  box  plane
-//   radius             yes     yes      yes       -    -
-//   half_length        -       yes      yes       -    -
-//   half_extents       -       -        -         yes  -
-//   plane_half_size    -       -        -         -    yes
-//   grid_spacing       -       -        -         -    yes
+//                     sphere  capsule  cylinder  box  ellipsoid  plane
+//   radius             yes     yes      yes       -    -          -
+//   half_length        -       yes      yes       -    -          -
+//   half_extents       -       -        -         yes  -          -
+//   radii              -       -        -         -    yes        -
+//   plane_half_size    -       -        -         -    -          yes
+//   grid_spacing       -       -        -         -    -          yes
 //
 // Every other attribute applies to every shape.
 bool MujocoGeom::applies(int p_index) const
@@ -116,6 +121,8 @@ bool MujocoGeom::applies(int p_index) const
             return shape == SHAPE_CAPSULE || shape == SHAPE_CYLINDER;
         case HALF_EXTENTS:
             return shape == SHAPE_BOX;
+        case RADII:
+            return shape == SHAPE_ELLIPSOID;
         case PLANE_HALF_SIZE:
         case GRID_SPACING:
             return shape == SHAPE_PLANE;
@@ -143,11 +150,12 @@ bool MujocoGeom::changes_attribute_presentation(int p_index) const
 //   sphere             size = (radius)
 //   capsule, cylinder  size = (radius, half_length)
 //   box                size = half-extents along MuJoCo's x, y, z
+//   ellipsoid          size = radii along MuJoCo's x, y, z
 //   plane              size = (half-size x, half-size y, grid spacing)
 //
 // MuJoCo's y is Godot's depth (z) and MuJoCo's z is Godot's up (y), so a box's
-// half_extents (given along Godot's axes) has its y and z swapped. An extent
-// has no direction, so there is no sign change.
+// half_extents and an ellipsoid's radii (given along Godot's axes) have their
+// y and z swapped. An extent has no direction, so there is no sign change.
 Variant MujocoGeom::read(const mjsGeom &p_geom, int p_index)
 {
     switch (p_index) {
@@ -158,6 +166,7 @@ Variant MujocoGeom::read(const mjsGeom &p_geom, int p_index)
         case HALF_LENGTH:
             return p_geom.size[1];
         case HALF_EXTENTS:
+        case RADII:
             return Vector3(p_geom.size[0], p_geom.size[2], p_geom.size[1]);
         case PLANE_HALF_SIZE:
             return Vector2(p_geom.size[0], p_geom.size[1]);
@@ -196,11 +205,12 @@ void MujocoGeom::write(mjsGeom &r_geom, int p_index, const Variant &p_value)
         case HALF_LENGTH:
             r_geom.size[1] = p_value;
             break;
-        case HALF_EXTENTS: {
-            const Vector3 half_extents = p_value;
-            r_geom.size[0] = half_extents.x;
-            r_geom.size[1] = half_extents.z;
-            r_geom.size[2] = half_extents.y;
+        case HALF_EXTENTS:
+        case RADII: {
+            const Vector3 extents = p_value;
+            r_geom.size[0] = extents.x;
+            r_geom.size[1] = extents.z;
+            r_geom.size[2] = extents.y;
         } break;
         case PLANE_HALF_SIZE: {
             const Vector2 half_size = p_value;
@@ -255,6 +265,7 @@ Variant MujocoGeom::get_inherited_value(int p_index) const
         case HALF_LENGTH:
             return 0.5;
         case HALF_EXTENTS:
+        case RADII:
             return Vector3(0.5, 0.5, 0.5);
         case PLANE_HALF_SIZE:
             return Vector2(0, 0); // infinite
@@ -336,6 +347,31 @@ Ref<Mesh> MujocoGeom::get_shape_mesh() const
             mesh->set_size(2 * Vector3(get_attribute(HALF_EXTENTS)));
             return mesh;
         }
+        case SHAPE_ELLIPSOID: {
+            // Godot has no ellipsoid mesh: stretch a unit sphere. Normals stretch
+            // the other way (by the inverse of the scale) to stay perpendicular
+            // to the surface.
+            const Vector3 radii = get_attribute(RADII);
+            Ref<SphereMesh> sphere;
+            sphere.instantiate();
+            sphere->set_radius(1.0f);
+            sphere->set_height(2.0f);
+            Array arrays = sphere->get_mesh_arrays();
+            PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+            PackedVector3Array normals = arrays[Mesh::ARRAY_NORMAL];
+            for (int64_t i = 0; i < vertices.size(); i++) {
+                vertices[i] = vertices[i] * radii;
+                normals[i] = (normals[i] / radii).normalized();
+            }
+            arrays[Mesh::ARRAY_VERTEX] = vertices;
+            arrays[Mesh::ARRAY_NORMAL] = normals;
+            // The sphere's tangents no longer fit the stretched surface.
+            arrays[Mesh::ARRAY_TANGENT] = Variant();
+            Ref<ArrayMesh> mesh;
+            mesh.instantiate();
+            mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+            return mesh;
+        }
         case SHAPE_PLANE: {
             Ref<PlaneMesh> mesh;
             mesh.instantiate();
@@ -365,6 +401,10 @@ float MujocoGeom::get_bounding_radius() const
             return Vector2(radius, half_length).length();
         case SHAPE_BOX:
             return Vector3(get_attribute(HALF_EXTENTS)).length();
+        case SHAPE_ELLIPSOID: {
+            const Vector3 radii = get_attribute(RADII);
+            return MAX(radii.x, MAX(radii.y, radii.z));
+        }
     }
     return 0.0f;
 }

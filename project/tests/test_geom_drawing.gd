@@ -40,6 +40,16 @@ func run() -> void:
 	check("cylinder", cylinder != null and is_equal_approx(cylinder.top_radius, 0.2)
 			and is_equal_approx(cylinder.bottom_radius, 0.2) and is_equal_approx(cylinder.height, 0.6))
 
+	# Godot has no ellipsoid mesh; a stretched sphere stands in.
+	geom.shape = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_ELLIPSOID")
+	geom.radii = Vector3(1, 2, 3)
+	var ellipsoid := visual.mesh as ArrayMesh
+	# Made of flat faces, it falls a little short of its radii between vertices.
+	var drawn_size := ellipsoid.get_aabb().size if ellipsoid else Vector3.ZERO
+	var off_by := (drawn_size / Vector3(2, 4, 6) - Vector3.ONE).abs()
+	check("ellipsoid is drawn at twice its radii, to within 1%", ellipsoid != null
+			and off_by.x < 0.01 and off_by.y < 0.01 and off_by.z < 0.01)
+
 	geom.shape = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_PLANE")
 	geom.plane_half_size = Vector2(4, 5)
 	var plane := visual.mesh as PlaneMesh

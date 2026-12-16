@@ -266,10 +266,9 @@ void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *
 
     const int shape = p_model->geom_type[id];
     const bool supported = shape == mjGEOM_PLANE || shape == mjGEOM_SPHERE || shape == mjGEOM_CAPSULE
-            || shape == mjGEOM_CYLINDER || shape == mjGEOM_BOX;
+            || shape == mjGEOM_ELLIPSOID || shape == mjGEOM_CYLINDER || shape == mjGEOM_BOX;
     if (!supported) {
-        const char *shape_name = shape == mjGEOM_MESH ? "mesh" : shape == mjGEOM_ELLIPSOID ? "ellipsoid"
-                : shape == mjGEOM_HFIELD ? "height field" : "this kind of";
+        const char *shape_name = shape == mjGEOM_MESH ? "mesh" : shape == mjGEOM_HFIELD ? "height field" : "this kind of";
         add_report("skipped_element", name, String("Geoms of ") + shape_name + String(" shape are not supported; the geom was skipped. Its body is missing its mass and collision."));
         return;
     }
@@ -292,6 +291,9 @@ void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *
             break;
         case mjGEOM_BOX:
             set_if_different(geom, "half_extents", Vector3(size[0], size[2], size[1]));
+            break;
+        case mjGEOM_ELLIPSOID:
+            set_if_different(geom, "radii", Vector3(size[0], size[2], size[1]));
             break;
         case mjGEOM_PLANE:
             set_if_different(geom, "plane_half_size", Vector2(size[0], size[1]));
