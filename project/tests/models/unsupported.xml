@@ -4,11 +4,14 @@
   <option>
     <flag gravity="disable"/>
   </option>
+  <asset>
+    <hfield name="terrain" nrow="2" ncol="2" size="1 1 0.1 0.1"/>
+  </asset>
   <worldbody>
+    <geom name="ground" type="hfield" hfield="terrain"/>
     <body name="base" gravcomp="1">
       <inertial pos="0 0 0" mass="2" diaginertia="0.1 0.1 0.1"/>
       <joint name="pivot" margin="0.01" actuatorfrcrange="-5 5"/>
-      <geom name="egg" type="ellipsoid" size="0.1 0.2 0.3"/>
       <geom name="pad" type="box" size="0.1 0.1 0.1" condim="4" margin="0.002"/>
       <site name="tip" pos="0 0 0.3"/>
     </body>

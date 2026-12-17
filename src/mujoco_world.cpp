@@ -198,7 +198,7 @@ void MujocoWorld::assign_ids(Node *p_node)
         if (MujocoElement *element = Object::cast_to<MujocoElement>(child)) {
             // -1 if the element didn't make it into the model, e.g. one nested
             // under a geom.
-            element->set_mujoco_id(mj_name2id(model.get(), element->get_mujoco_type(), element->get_mujoco_name().utf8().get_data()));
+            element->set_mujoco_id(element->find_mujoco_id(model.get()));
             if (element->get_mujoco_id() >= 0 && Object::cast_to<MujocoBody>(element)) {
                 body_nodes.push_back(element->get_instance_id());
             }
@@ -340,7 +340,7 @@ bool MujocoWorld::advance(int p_steps)
     // part of what mj_step does (no collision detection, no solver); the next
     // step repeats them, which costs little.
     mj_kinematics(model.get(), data.get()); // body poses
-    mj_comPos(model.get(), data.get());     // centre-of-mass quantities, needed by...
+    mj_comPos(model.get(), data.get());     // center-of-mass quantities, needed by...
     mj_comVel(model.get(), data.get());     // ...body velocities
     return true;
 }

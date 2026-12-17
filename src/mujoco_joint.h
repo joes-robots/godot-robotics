@@ -21,7 +21,7 @@
 //   limited       whether the joint's travel is limited. Off by default.
 //   range_lower, range_upper
 //                 the limits, used while `limited` is on. hinge: angles.
-//                 slide: metres. ball: range_upper is the largest angle away
+//                 slide: meters. ball: range_upper is the largest angle away
 //                 from the reference pose, and there is no lower limit.
 //   ref           the joint's value in the pose the model is built in.
 //   springref     the value at which the joint's spring is at rest.
@@ -31,7 +31,7 @@
 //   frictionloss  dry friction.
 //
 // An attribute that means nothing for the current type (the axis of a free
-// joint, say) is greyed out in the inspector. Its value is kept, and not used.
+// joint, say) is grayed out in the inspector. Its value is kept, and not used.
 class MujocoJoint : public MujocoElement {
     GDCLASS(MujocoJoint, MujocoElement);
 
@@ -49,7 +49,7 @@ public:
 
     // The joint's state in the running simulation, for hinge and slide joints,
     // which have a single number each: an angle in radians, or a distance in
-    // metres, and its rate of change. Ball and free joints have no single
+    // meters, and its rate of change. Ball and free joints have no single
     // number; use the world's qpos and qvel arrays for those, with the
     // addresses below.
     //
@@ -72,7 +72,7 @@ public:
     int get_qpos_address() const;
     int get_qvel_address() const;
 
-    // How long to draw this joint's editor gizmo, in metres: long enough to
+    // How long to draw this joint's editor gizmo, in meters: long enough to
     // stick out of the geoms on the same body.
     float get_gizmo_size() const;
 

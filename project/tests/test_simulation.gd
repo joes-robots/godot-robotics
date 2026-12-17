@@ -131,7 +131,7 @@ func test_resting_on_floor() -> void:
 	var box := new_free_box(world, "Box", Vector3(0, 2, 0))
 	check("compiles", world.compile())
 	world.step(1500)  # 3 seconds
-	# The cube's half-height is 0.5, so resting on a floor at y = 0 its centre is at 0.5.
+	# The cube's half-height is 0.5, so resting on a floor at y = 0 its center is at 0.5.
 	check_near("the box comes to rest on the floor", box.position.y, 0.5, 0.01)
 	check("and stays upright", box.basis.is_equal_approx(Basis.IDENTITY))
 	world.free()

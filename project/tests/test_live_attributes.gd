@@ -226,7 +226,7 @@ func test_color() -> void:
 	geom.color = Color(1, 0, 0, 1)
 	check("changing color doesn't rebuild the model", not await rebuilt_since(before))
 	check_near("or restart the simulation", world.get_time(), 0.1, 1e-9)
-	check("the drawn shape has the new colour", (geom.get_child(0, true) as MeshInstance3D).material_override.albedo_color == Color(1, 0, 0, 1))
+	check("the drawn shape has the new color", (geom.get_child(0, true) as MeshInstance3D).material_override.albedo_color == Color(1, 0, 0, 1))
 	world.free()
 
 

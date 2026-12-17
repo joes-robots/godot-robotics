@@ -8,19 +8,19 @@ A Godot extension that brings the [MuJoCo](https://mujoco.org) physics simulator
 
 *The workcell demo (`project/demos/workcell.tscn`): an arm with five hinge joints and a sliding two-finger gripper, driven by a short script; a chain on ball joints; and loose blocks on a sprung platform.*
 
-## Status (November 2026)
+## Status (December 2026)
 
 Works today:
 
-- Building a model in the editor from `MujocoWorld`, `MujocoBody`, `MujocoGeom` and `MujocoJoint` nodes, and simulating it with MuJoCo when the scene runs.
-- Primitive shapes (plane, sphere, capsule, cylinder, box); free, ball, slide and hinge joints; mocap bodies.
+- Building a model in the editor from `MujocoWorld`, `MujocoBody`, `MujocoGeom`, `MujocoJoint` and `MujocoInertial` nodes, and simulating it with MuJoCo when the scene runs.
+- Primitive shapes (plane, sphere, capsule, ellipsoid, cylinder, box) and mesh shapes from any Godot mesh; free, ball, slide and hinge joints; mocap bodies.
+- A body's mass and inertia from its geoms, or given explicitly.
 - Reading and driving the simulation from scripts: joint positions and velocities, applied forces, the whole state as arrays.
 - Changing some properties (joint damping, stiffness and limits, geom friction) while the simulation runs, without restarting it.
-- Importing MJCF files that use only the features above, with a report of what was left out and a check against MuJoCo's own result.
+- Importing MJCF files that use the features above, meshes from STL, OBJ and MSH files included, with a report of what was left out and a check against MuJoCo's own result.
 
 Not yet:
 
-- Meshes and explicit body inertia, which most robot models need. Such models currently import but do not simulate.
 - Actuators, sensors, sites, tendons, constraints and default classes.
 - Any platform other than Linux x86_64 and Windows x86_64.
 
@@ -65,6 +65,7 @@ Then open the `project/` folder in Godot.
 | `MujocoBody` | A rigid body. Its transform is its pose relative to its parent body. |
 | `MujocoGeom` | A shape on a body, for collision and mass. Draws itself. |
 | `MujocoJoint` | What lets a body move relative to its parent. A body with no joint is fixed to its parent. |
+| `MujocoInertial` | A body's mass and inertia, given explicitly instead of worked out from its geoms. Its position is the center of mass. |
 
 The node tree is the model: MuJoCo's model is rebuilt from it whenever its structure changes. The reasoning behind this and the other design decisions is in [docs/architecture.md](docs/architecture.md).
 

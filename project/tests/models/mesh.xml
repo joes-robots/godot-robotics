@@ -1,0 +1,41 @@
+<mujoco model="mesh">
+  <!-- Meshes and explicit inertials, written the ways MJCF files write them:
+       meshes from an STL and an OBJ file and from inline vertex data, scaled,
+       offset and shared; inertials as diagonal and full matrices. -->
+  <compiler meshdir="meshes"/>
+
+  <asset>
+    <mesh name="wedge" file="wedge.stl" scale="0.5 0.5 0.5"/>
+    <!-- Unnamed: MuJoCo names it after its file, "block". -->
+    <mesh file="block.obj" refpos="0.02 0 0"/>
+    <mesh name="tetra" vertex="0 0 0  0.3 0 0  0 0.3 0  0 0 0.3" inertia="shell" maxhullvert="4"/>
+  </asset>
+
+  <worldbody>
+    <geom name="floor" type="plane" size="2 2 0.1"/>
+
+    <body name="cart" pos="0 0 0.5">
+      <freejoint/>
+      <!-- Off-diagonal terms: MuJoCo turns these into principal moments and axes.
+           The center of mass stays over the cart's base: a cart that tips over
+           an edge as it lands amplifies single-precision rounding of the axes
+           into a different motion (see docs/architecture.md, milestone 5). -->
+      <inertial pos="0.02 0.01 0" mass="3" fullinertia="0.04 0.05 0.06 0.004 0 0"/>
+      <geom name="hull" type="mesh" mesh="wedge" pos="0 0 0.1" euler="0 0 30"/>
+      <geom type="mesh" mesh="block" rgba="0.8 0.2 0.2 1"/>
+    </body>
+
+    <body name="crate" pos="1 0 0.5">
+      <freejoint/>
+      <geom name="crate_a" type="mesh" mesh="tetra"/>
+      <geom name="crate_b" type="mesh" mesh="tetra" pos="0 0 0.4"/>
+    </body>
+
+    <!-- A thin plate: its moments sit exactly on MuJoCo's A + B >= C limit. -->
+    <body name="plate" pos="-1 0 0.5">
+      <freejoint/>
+      <inertial pos="0 0 0" mass="1" diaginertia="0.1 0.1 0.2"/>
+      <geom type="box" size="0.3 0.3 0.01"/>
+    </body>
+  </worldbody>
+</mujoco>

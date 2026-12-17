@@ -63,7 +63,7 @@ func is_shown(node: Object, property_name: String) -> bool:
 
 func shown_size_fields(geom: Object) -> Array:
 	var shown := []
-	for field in ["radius", "half_length", "half_extents", "plane_half_size", "grid_spacing"]:
+	for field in ["radius", "half_length", "half_extents", "radii", "plane_half_size", "grid_spacing"]:
 		if is_shown(geom, field):
 			shown.append(field)
 	return shown
@@ -76,6 +76,7 @@ func test_size_fields() -> void:
 		"SHAPE_CAPSULE": ["radius", "half_length"],
 		"SHAPE_CYLINDER": ["radius", "half_length"],
 		"SHAPE_BOX": ["half_extents"],
+		"SHAPE_ELLIPSOID": ["radii"],
 		"SHAPE_PLANE": ["plane_half_size", "grid_spacing"],
 	}
 	for shape_name in shapes:
@@ -129,6 +130,14 @@ func test_shapes_and_sizes() -> void:
 	attributes = compiled("Body/Cylinder")
 	check("cylinder type", attributes.get("type", "") == "cylinder")
 	check_numbers("cylinder radius and half-length", attributes.get("size", ""), "0.2 0.3")
+
+	# Ellipsoid: radii along Godot's axes, reordered like a box's.
+	var ellipsoid := new_geom(body, "Ellipsoid")
+	ellipsoid.shape = ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_ELLIPSOID")
+	ellipsoid.radii = Vector3(1, 3, 2)
+	attributes = compiled("Body/Ellipsoid")
+	check("ellipsoid type", attributes.get("type", "") == "ellipsoid")
+	check_numbers("ellipsoid radii are reordered for MuJoCo", attributes.get("size", ""), "1 2 3")
 
 	# Plane: half-size along x and z, and the grid spacing.
 	var plane := new_geom(world, "Floor")

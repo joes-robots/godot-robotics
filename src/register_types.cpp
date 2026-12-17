@@ -39,6 +39,7 @@
 #include "mujoco_element.h"
 #include "mujoco_geom.h"
 #include "mujoco_importer.h"
+#include "mujoco_inertial.h"
 #include "mujoco_joint.h"
 #include "mujoco_world.h"
 
@@ -141,6 +142,7 @@ void initialize_gdextension_types(ModuleInitializationLevel p_level)
 		// in the editor's lists of node types.
 		GDREGISTER_INTERNAL_CLASS(MujocoGeomGizmoPlugin);
 		GDREGISTER_INTERNAL_CLASS(MujocoJointGizmoPlugin);
+		GDREGISTER_INTERNAL_CLASS(MujocoInertialGizmoPlugin);
 		GDREGISTER_INTERNAL_CLASS(MujocoEditorPlugin);
 		EditorPlugins::add_by_type<MujocoEditorPlugin>();
 		return;
@@ -155,6 +157,7 @@ void initialize_gdextension_types(ModuleInitializationLevel p_level)
 	GDREGISTER_CLASS(MujocoBody);
 	GDREGISTER_CLASS(MujocoGeom);
 	GDREGISTER_CLASS(MujocoJoint);
+	GDREGISTER_CLASS(MujocoInertial);
 	GDREGISTER_CLASS(MujocoImporter);
 }
 

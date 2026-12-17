@@ -76,6 +76,11 @@ void MujocoElement::set_mujoco_id(int p_id)
     mujoco_id = p_id;
 }
 
+int MujocoElement::find_mujoco_id(const mjModel *p_model) const
+{
+    return mj_name2id(p_model, get_mujoco_type(), get_mujoco_name().utf8().get_data());
+}
+
 Transform3D MujocoElement::get_spec_transform() const
 {
     return get_transform();
