@@ -238,6 +238,29 @@ func test_verify_meshes() -> void:
 	block.free()
 	world.free()
 
+	# A primitive geom fitted to a mesh (type="box" mesh="...") is that box.
+	# The original keeps the mesh, used only for fitting; the import doesn't
+	# need it, and verification doesn't count it.
+	var fitted := """
+		<mujoco>
+			<asset><mesh name="shape" vertex="0 0 0  0.4 0 0  0 0.2 0  0 0 0.1"/></asset>
+			<worldbody>
+				<geom type="plane" size="1 1 0.1"/>
+				<!-- A cylinder uses two size numbers; the third has no effect. -->
+				<geom type="cylinder" size="0.05 0.05 0.3" pos="0.5 0 0.05"/>
+				<body pos="0 0 0.3"><freejoint/><geom type="box" mesh="shape"/></body>
+			</worldbody>
+		</mujoco>"""
+	var fitted_world: Node3D = importer.import_string(fitted)
+	add(root, fitted_world, "Fitted")
+	fitted_world.paused = true
+	check("a fitted primitive imports as that primitive", fitted_world.get_node("Body/Geom").shape == ClassDB.class_get_integer_constant("MujocoGeom", "SHAPE_BOX"))
+	differences = importer.verify_string(fitted_world, fitted)
+	check("and matches its original, the fitting mesh and the cylinder's third size notwithstanding", differences.is_empty())
+	if not differences.is_empty():
+		print(importer.differences_to_text(differences))
+	fitted_world.free()
+
 
 func test_meshes_and_inertials() -> void:
 	var importer: Object = ClassDB.instantiate("MujocoImporter")

@@ -74,9 +74,13 @@ bool is_skipped_field(const char *p_name)
 
 bool is_skipped_size(const char *p_name)
 {
-    // Mesh normals and texture coordinates are only used for drawing.
+    // Meshes are compared one by one, by compare_meshes, instead of by their
+    // totals: a mesh no mesh geom uses (one only used to fit a primitive geom
+    // to, say) changes the totals without changing the simulation. Normals and
+    // texture coordinates are only used for drawing.
     static const char *const skipped[] = { "nnames", "nnames_map", "npaths", "nbvh", "nbvhstatic", "nbvhdynamic",
-        "noct", "narena", "nbuffer", "nmeshnormal", "nmeshtexcoord" };
+        "noct", "narena", "nbuffer", "nmesh", "nmeshvert", "nmeshnormal", "nmeshtexcoord", "nmeshface", "nmeshgraph",
+        "nmeshpoly", "nmeshpolyvert", "nmeshpolymap" };
     for (const char *name : skipped) {
         if (std::strcmp(p_name, name) == 0) {
             return true;
@@ -255,6 +259,34 @@ void substitute_body_inertia(Substitutes &r_substitutes, const mjModel *p_a, con
     }
 }
 
+// Primitive geoms' unused size numbers. MJCF lets a file give a sphere or a
+// cylinder three size numbers, and MuJoCo keeps them all, though a sphere uses
+// one and a cylinder two. They have no effect; the import has no place for
+// them. The original's stand in for them.
+void substitute_unused_sizes(Substitutes &r_substitutes, const mjModel *p_a, const mjModel *p_b)
+{
+    if (p_a->ngeom != p_b->ngeom) {
+        return;
+    }
+    for (int g = 0; g < p_a->ngeom; g++) {
+        const int type = p_a->geom_type[g];
+        if (type != p_b->geom_type[g]) {
+            continue;
+        }
+        int used = 3;
+        if (type == mjGEOM_SPHERE) {
+            used = 1;
+        } else if (type == mjGEOM_CAPSULE || type == mjGEOM_CYLINDER) {
+            used = 2;
+        }
+        for (int k = used; k < 3; k++) {
+            if (p_a->geom_size[3 * g + k] != p_b->geom_size[3 * g + k]) {
+                r_substitutes.real("geom_size", p_b->geom_size, size_t(3) * p_b->ngeom)[3 * g + k] = p_a->geom_size[3 * g + k];
+            }
+        }
+    }
+}
+
 // Which of p_b's meshes has the name of each of p_a's, or -1. Meshes are
 // matched by name: a model built from nodes adds them in the order geoms use
 // them, not the order the file declares them.
@@ -286,6 +318,13 @@ void compare_mesh_geoms(Array &r_differences, Substitutes &r_substitutes, const 
     int64_t differing = 0;
     double max_distance = 0.0;
     for (int g = 0; g < p_a->ngeom; g++) {
+        // A primitive geom MJCF fitted to a mesh (type="box" mesh="...") keeps
+        // that mesh as its geom_dataid, though only the fitting used it. The
+        // same primitive without the link is the same geom.
+        const bool primitive = p_a->geom_type[g] <= mjGEOM_BOX;
+        if (primitive && p_b->geom_type[g] == p_a->geom_type[g] && p_a->geom_dataid[g] >= 0 && p_b->geom_dataid[g] < 0) {
+            r_substitutes.integer("geom_dataid", p_b->geom_dataid, n)[g] = p_a->geom_dataid[g];
+        }
         if (p_a->geom_type[g] != mjGEOM_MESH || p_b->geom_type[g] != mjGEOM_MESH) {
             continue; // compared entry by entry, which reports a different type
         }
@@ -336,18 +375,31 @@ void compare_mesh_geoms(Array &r_differences, Substitutes &r_substitutes, const 
 }
 
 // The meshes themselves, matched by name: each must be there, with as many
-// vertices and faces, and a convex hull of as many vertices. Their vertices are
-// compared where they are used, in compare_mesh_geoms. Left out: normals and
-// texture coordinates (only used for drawing), the scale (an imported mesh's
-// vertices are already scaled), the file path, and the hull's and polygons'
-// internal order, which follows rounding in where coplanar faces are merged.
+// vertices and faces. Their vertices are compared where they are used, in
+// compare_mesh_geoms. Left out: normals and texture coordinates (only used for
+// drawing), the scale (an imported mesh's vertices are already scaled), the
+// file path, and the convex hull. The hull is fixed by the vertices, which are
+// compared to within rounding; what isn't fixed is whether qhull counts a point
+// nearly coplanar with a hull face as a hull vertex, and MuJoCo re-centering a
+// rebuilt mesh (by about 1e-9) is enough to tip that. Behavior is still
+// checked by simulating.
 void compare_meshes(Array &r_differences, const mjModel *p_a, const mjModel *p_b, const std::vector<int> &p_mesh_match)
 {
+    // Only the meshes the original's mesh geoms use matter to its simulation.
+    std::vector<bool> used(size_t(p_a->nmesh), false);
+    for (int g = 0; g < p_a->ngeom; g++) {
+        if (p_a->geom_type[g] == mjGEOM_MESH && p_a->geom_dataid[g] >= 0) {
+            used[p_a->geom_dataid[g]] = true;
+        }
+    }
     int64_t missing = 0;
     String first_missing;
     int64_t differing = 0;
     String first_differing;
     for (int i = 0; i < p_a->nmesh; i++) {
+        if (!used[i]) {
+            continue;
+        }
         const char *name = mj_id2name(p_a, mjOBJ_MESH, i);
         const String label = String("'") + String::utf8(name ? name : "") + String("'");
         const int j = p_mesh_match[i];
@@ -357,14 +409,11 @@ void compare_meshes(Array &r_differences, const mjModel *p_a, const mjModel *p_b
             }
             continue;
         }
-        const auto hull_vertices = [](const mjModel *p_m, int p_mesh) {
-            const int address = p_m->mesh_graphadr[p_mesh];
-            return address < 0 ? 0 : p_m->mesh_graph[address];
-        };
-        if (p_a->mesh_vertnum[i] != p_b->mesh_vertnum[j] || p_a->mesh_facenum[i] != p_b->mesh_facenum[j]
-                || hull_vertices(p_a, i) != hull_vertices(p_b, j)) {
+        if (p_a->mesh_vertnum[i] != p_b->mesh_vertnum[j] || p_a->mesh_facenum[i] != p_b->mesh_facenum[j]) {
             if (differing++ == 0) {
-                first_differing = label;
+                // The counts, original against import.
+                first_differing = label + String(" (vertices ") + itos(p_a->mesh_vertnum[i]) + String(" and ") + itos(p_b->mesh_vertnum[j])
+                        + String(", faces ") + itos(p_a->mesh_facenum[i]) + String(" and ") + itos(p_b->mesh_facenum[j]) + String(")");
             }
         }
     }
@@ -374,7 +423,7 @@ void compare_meshes(Array &r_differences, const mjModel *p_a, const mjModel *p_b
     }
     if (differing > 0) {
         add_difference(r_differences, "mesh shapes", itos(differing) + String(differing == 1 ? " mesh has" : " meshes have")
-                + String(" different numbers of vertices, faces or convex hull vertices, the first: ") + first_differing + String("."), differing, 0.0);
+                + String(" different numbers of vertices or faces, the first: ") + first_differing + String("."), differing, 0.0);
     }
 }
 
@@ -414,10 +463,11 @@ Array mujoco_compare_models(const mjModel *p_original, const mjModel *p_other, i
         add_difference(differences, "opt", "The physics options differ.", 1, 0.0);
     }
 
-    // 3. Entries that are compared as a whole: bodies' inertia, meshes and
-    // mesh geoms. Where they agree, the original's numbers stand in below.
+    // 3. Entries that are compared as a whole, or partly: bodies' inertia,
+    // primitives' unused sizes, meshes and mesh geoms. Where they agree, the original's numbers stand in below.
     Substitutes substitutes;
     substitute_body_inertia(substitutes, a, b);
+    substitute_unused_sizes(substitutes, a, b);
     const std::vector<int> mesh_match = match_meshes(a, b);
     compare_meshes(differences, a, b, mesh_match);
     compare_mesh_geoms(differences, substitutes, a, b, mesh_match);
