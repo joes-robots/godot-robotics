@@ -23,6 +23,7 @@ func run() -> void:
 	test_failures()
 	test_import_string()
 	test_verify()
+	test_verify_meshes()
 
 
 func report_kinds(importer: Object) -> Dictionary:
@@ -179,6 +180,65 @@ func test_unsupported() -> void:
 	world.free()
 
 
+func test_verify_meshes() -> void:
+	var importer: Object = ClassDB.instantiate("MujocoImporter")
+	var path := "res://tests/models/mesh.xml"
+	var world: Node3D = importer.import_file(path)
+	add(root, world, "VerifyMeshes")
+	world.paused = true
+
+	# Meshes are declared in another order than geoms use them, a symmetric mesh
+	# (the tetrahedron) has no unique principal axes, and the vertices of the
+	# import are already scaled: none of that is a difference.
+	var differences: Array = importer.verify_file(world, path)
+	check("the mesh model matches its original", differences.is_empty())
+	if not differences.is_empty():
+		print(importer.differences_to_text(differences))
+
+	# A moved mesh geom: its vertices are elsewhere in the body.
+	var hull: Node3D = world.get_node("cart/hull")
+	hull.position += Vector3(0.01, 0, 0)
+	world.compile()
+	var fields := difference_fields(importer.verify_file(world, path))
+	check("a moved mesh geom is found by its vertices", fields.has("mesh geom vertices"))
+	hull.position -= Vector3(0.01, 0, 0)
+
+	# Another mesh in its place.
+	var crate_a: Node3D = world.get_node("crate/crate_a")
+	var tetra: Mesh = crate_a.mesh
+	crate_a.mesh = hull.mesh
+	world.compile()
+	fields = difference_fields(importer.verify_file(world, path))
+	check("a geom given another mesh is found", fields.has("mesh geom vertices") or fields.has("geom_dataid"))
+	crate_a.mesh = tetra
+
+	# An inertial changed, or turned.
+	var inertial: Node3D = world.get_node("cart/Inertial")
+	var moments: Vector3 = inertial.inertia
+	inertial.inertia = moments * 1.1
+	world.compile()
+	check("changed moments are found", difference_fields(importer.verify_file(world, path)).has("body_inertia"))
+	inertial.inertia = moments
+	inertial.rotate_y(0.3)
+	world.compile()
+	fields = difference_fields(importer.verify_file(world, path))
+	check("turned principal axes are found", fields.has("body_iquat") or fields.has("body_inertia"))
+	inertial.rotate_y(-0.3)
+
+	world.compile()
+	check("with everything put back, it matches again", importer.verify_file(world, path).is_empty())
+
+	# Without the only geom that uses it, the mesh is missing too.
+	var block: Node3D = world.get_node("cart/Geom")
+	world.get_node("cart").remove_child(block)
+	world.compile()
+	differences = importer.verify_file(world, path)
+	check("a mesh missing from the import is named", difference_fields(differences).has("meshes")
+			and importer.differences_to_text(differences).contains("'block'"))
+	block.free()
+	world.free()
+
+
 func test_meshes_and_inertials() -> void:
 	var importer: Object = ClassDB.instantiate("MujocoImporter")
 	var world: Node3D = importer.import_file("res://tests/models/mesh.xml")
@@ -193,8 +253,8 @@ func test_meshes_and_inertials() -> void:
 	var cart_inertial: Node3D = world.get_node_or_null("cart/Inertial")
 	check("an <inertial> becomes a MujocoInertial", cart_inertial != null and cart_inertial.get_class() == "MujocoInertial")
 	check_near("its mass", cart_inertial.mass, 3.0, 1e-9)
-	# MuJoCo (0.1, 0.05, 0) is Godot (0.1, 0, -0.05).
-	check("its center of mass, converted", cart_inertial.position.is_equal_approx(Vector3(0.1, 0, -0.05)))
+	# MuJoCo (0.02, 0.01, 0) is Godot (0.02, 0, -0.01).
+	check("its center of mass, converted", cart_inertial.position.is_equal_approx(Vector3(0.02, 0, -0.01)))
 	check("a full inertia matrix arrives as principal axes (a rotated node)", not cart_inertial.basis.is_equal_approx(Basis.IDENTITY))
 	var plate_inertial: Node3D = world.get_node("plate/Inertial")
 	# diaginertia="0.1 0.1 0.2" about MuJoCo's x, y, z is (0.1, 0.2, 0.1) about Godot's.

@@ -3,8 +3,10 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
@@ -61,17 +63,20 @@ bool ends_with(const char *p_text, const char *p_suffix)
     return length >= suffix_length && std::strcmp(p_text + length - suffix_length, p_suffix) == 0;
 }
 
-// Fields left out of the comparison; see the header for why.
+// Fields left out of the entry-by-entry comparison; see the header for why.
+// The mesh arrays are compared by compare_meshes instead.
 bool is_skipped_field(const char *p_name)
 {
     return starts_with(p_name, "name_") || std::strcmp(p_name, "names") == 0 || std::strcmp(p_name, "names_map") == 0
-            || std::strcmp(p_name, "paths") == 0 || std::strstr(p_name, "bvh") != nullptr || starts_with(p_name, "oct_");
+            || std::strcmp(p_name, "paths") == 0 || std::strstr(p_name, "bvh") != nullptr || starts_with(p_name, "oct_")
+            || starts_with(p_name, "mesh_");
 }
 
 bool is_skipped_size(const char *p_name)
 {
+    // Mesh normals and texture coordinates are only used for drawing.
     static const char *const skipped[] = { "nnames", "nnames_map", "npaths", "nbvh", "nbvhstatic", "nbvhdynamic",
-        "noct", "narena", "nbuffer" };
+        "noct", "narena", "nbuffer", "nmeshnormal", "nmeshtexcoord" };
     for (const char *name : skipped) {
         if (std::strcmp(p_name, name) == 0) {
             return true;
@@ -162,6 +167,217 @@ void compare_names(Array &r_differences, const mjModel *p_a, const mjModel *p_b,
     }
 }
 
+// ---- Entries compared in a way of their own ----
+//
+// Some entries can differ number by number while describing the same thing.
+// Those are compared as a whole first, below. Where they agree, the original's
+// numbers stand in for the other model's in the entry-by-entry comparison, so
+// only real differences are reported there.
+
+// Rows of the other model's arrays to use in place of its own, by field name.
+struct Substitutes {
+    std::map<std::string, std::vector<mjtNum>> reals;
+    std::map<std::string, std::vector<int>> ints;
+
+    // A copy of p_other's field, ready to have rows replaced.
+    std::vector<mjtNum> &real(const char *p_name, const mjtNum *p_other, size_t p_count)
+    {
+        auto it = reals.find(p_name);
+        return it != reals.end() ? it->second : (reals[p_name] = std::vector<mjtNum>(p_other, p_other + p_count));
+    }
+    std::vector<int> &integer(const char *p_name, const int *p_other, size_t p_count)
+    {
+        auto it = ints.find(p_name);
+        return it != ints.end() ? it->second : (ints[p_name] = std::vector<int>(p_other, p_other + p_count));
+    }
+};
+
+// The other model's field p_name, with any rows substituted.
+template <typename T>
+const T *with_substitutes(const Substitutes &p_substitutes, const char *p_name, const T *p_array)
+{
+    if constexpr (std::is_same_v<T, mjtNum>) {
+        const auto it = p_substitutes.reals.find(p_name);
+        return it != p_substitutes.reals.end() ? it->second.data() : p_array;
+    } else if constexpr (std::is_same_v<T, int>) {
+        const auto it = p_substitutes.ints.find(p_name);
+        return it != p_substitutes.ints.end() ? it->second.data() : p_array;
+    } else {
+        return p_array;
+    }
+}
+
+void copy_row(std::vector<mjtNum> &r_into, const mjtNum *p_from, int p_row, int p_columns)
+{
+    std::copy(p_from + p_row * p_columns, p_from + (p_row + 1) * p_columns, r_into.begin() + p_row * p_columns);
+}
+
+// The inertia tensor (3 x 3, row by row) of moments p_moments about the axes
+// of p_quat.
+void inertia_tensor(const mjtNum *p_quat, const mjtNum *p_moments, mjtNum *r_tensor)
+{
+    mjtNum axes[9];
+    mju_quat2Mat(axes, p_quat);
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            r_tensor[3 * i + j] = 0;
+            for (int k = 0; k < 3; k++) {
+                r_tensor[3 * i + j] += axes[3 * i + k] * p_moments[k] * axes[3 * j + k];
+            }
+        }
+    }
+}
+
+// Bodies' inertia. MuJoCo stores principal moments and the orientation of the
+// principal axes. When two moments are equal (any symmetric body) the axes
+// aren't unique, and the two models may pick different ones for the same
+// inertia. So the tensors are compared; where they agree, the original's
+// moments and axes stand in.
+void substitute_body_inertia(Substitutes &r_substitutes, const mjModel *p_a, const mjModel *p_b)
+{
+    if (p_a->nbody != p_b->nbody) {
+        return;
+    }
+    for (int i = 0; i < p_a->nbody; i++) {
+        mjtNum tensor_a[9], tensor_b[9];
+        inertia_tensor(&p_a->body_iquat[4 * i], &p_a->body_inertia[3 * i], tensor_a);
+        inertia_tensor(&p_b->body_iquat[4 * i], &p_b->body_inertia[3 * i], tensor_b);
+        // Relative to the largest moment, since moments are often tiny.
+        const mjtNum scale = std::fmax(mju_max(p_a->body_inertia[3 * i], mju_max(p_a->body_inertia[3 * i + 1], p_a->body_inertia[3 * i + 2])), 1e-12);
+        bool same = true;
+        for (int k = 0; k < 9; k++) {
+            same = same && std::fabs(tensor_a[k] - tensor_b[k]) <= TOLERANCE * scale;
+        }
+        if (same) {
+            copy_row(r_substitutes.real("body_iquat", p_b->body_iquat, size_t(4) * p_b->nbody), p_a->body_iquat, i, 4);
+            copy_row(r_substitutes.real("body_inertia", p_b->body_inertia, size_t(3) * p_b->nbody), p_a->body_inertia, i, 3);
+        }
+    }
+}
+
+// Which of p_b's meshes has the name of each of p_a's, or -1. Meshes are
+// matched by name: a model built from nodes adds them in the order geoms use
+// them, not the order the file declares them.
+std::vector<int> match_meshes(const mjModel *p_a, const mjModel *p_b)
+{
+    std::vector<int> match(size_t(p_a->nmesh), -1);
+    for (int i = 0; i < p_a->nmesh; i++) {
+        const char *name = mj_id2name(p_a, mjOBJ_MESH, i);
+        if (name && name[0]) {
+            match[i] = mj_name2id(p_b, mjOBJ_MESH, name);
+        }
+    }
+    return match;
+}
+
+// Mesh geoms. MuJoCo moves a mesh geom to its mesh's center of mass and
+// principal axes, which for a symmetric mesh aren't unique, so the geom's pose,
+// size and bounding box (all in that frame) can differ between two models of
+// the same mesh in the same place. What matters is where its vertices are: they
+// are compared in the body's frame, in order. Where they agree, the original's
+// pose, size and bounding box stand in, and its mesh number (geom_dataid) does
+// for the matching mesh.
+void compare_mesh_geoms(Array &r_differences, Substitutes &r_substitutes, const mjModel *p_a, const mjModel *p_b, const std::vector<int> &p_mesh_match)
+{
+    if (p_a->ngeom != p_b->ngeom) {
+        return;
+    }
+    const size_t n = size_t(p_a->ngeom);
+    int64_t differing = 0;
+    double max_distance = 0.0;
+    for (int g = 0; g < p_a->ngeom; g++) {
+        if (p_a->geom_type[g] != mjGEOM_MESH || p_b->geom_type[g] != mjGEOM_MESH) {
+            continue; // compared entry by entry, which reports a different type
+        }
+        const int mesh_a = p_a->geom_dataid[g];
+        const int mesh_b = p_b->geom_dataid[g];
+        if (mesh_a < 0 || mesh_b < 0) {
+            continue;
+        }
+        if (p_mesh_match[mesh_a] == mesh_b) {
+            r_substitutes.integer("geom_dataid", p_b->geom_dataid, n)[g] = mesh_a;
+        }
+
+        double distance = INFINITY;
+        const int count = p_a->mesh_vertnum[mesh_a];
+        if (count == p_b->mesh_vertnum[mesh_b]) {
+            distance = 0.0;
+            const float *vertices_a = &p_a->mesh_vert[3 * p_a->mesh_vertadr[mesh_a]];
+            const float *vertices_b = &p_b->mesh_vert[3 * p_b->mesh_vertadr[mesh_b]];
+            for (int v = 0; v < count; v++) {
+                mjtNum local_a[3], local_b[3], point_a[3], point_b[3];
+                for (int k = 0; k < 3; k++) {
+                    local_a[k] = vertices_a[3 * v + k];
+                    local_b[k] = vertices_b[3 * v + k];
+                }
+                mju_rotVecQuat(point_a, local_a, &p_a->geom_quat[4 * g]);
+                mju_rotVecQuat(point_b, local_b, &p_b->geom_quat[4 * g]);
+                mju_addTo3(point_a, &p_a->geom_pos[3 * g]);
+                mju_addTo3(point_b, &p_b->geom_pos[3 * g]);
+                distance = std::fmax(distance, mju_dist3(point_a, point_b));
+            }
+        }
+        // Vertices are single precision, so this is relative to the geom's size.
+        if (distance <= TOLERANCE * std::fmax(1.0, p_a->geom_rbound[g])) {
+            copy_row(r_substitutes.real("geom_pos", p_b->geom_pos, 3 * n), p_a->geom_pos, g, 3);
+            copy_row(r_substitutes.real("geom_quat", p_b->geom_quat, 4 * n), p_a->geom_quat, g, 4);
+            copy_row(r_substitutes.real("geom_size", p_b->geom_size, 3 * n), p_a->geom_size, g, 3);
+            copy_row(r_substitutes.real("geom_aabb", p_b->geom_aabb, 6 * n), p_a->geom_aabb, g, 6);
+        } else {
+            differing++;
+            max_distance = std::fmax(max_distance, distance);
+        }
+    }
+    if (differing > 0) {
+        String message = itos(differing) + String(differing == 1 ? " mesh geom has" : " mesh geoms have");
+        message += std::isinf(max_distance) ? String(" a different number of vertices.") : String(" vertices up to ") + short_number(max_distance) + String(" apart.");
+        add_difference(r_differences, "mesh geom vertices", message, differing, std::isinf(max_distance) ? 0.0 : max_distance);
+    }
+}
+
+// The meshes themselves, matched by name: each must be there, with as many
+// vertices and faces, and a convex hull of as many vertices. Their vertices are
+// compared where they are used, in compare_mesh_geoms. Left out: normals and
+// texture coordinates (only used for drawing), the scale (an imported mesh's
+// vertices are already scaled), the file path, and the hull's and polygons'
+// internal order, which follows rounding in where coplanar faces are merged.
+void compare_meshes(Array &r_differences, const mjModel *p_a, const mjModel *p_b, const std::vector<int> &p_mesh_match)
+{
+    int64_t missing = 0;
+    String first_missing;
+    int64_t differing = 0;
+    String first_differing;
+    for (int i = 0; i < p_a->nmesh; i++) {
+        const char *name = mj_id2name(p_a, mjOBJ_MESH, i);
+        const String label = String("'") + String::utf8(name ? name : "") + String("'");
+        const int j = p_mesh_match[i];
+        if (j < 0) {
+            if (missing++ == 0) {
+                first_missing = label;
+            }
+            continue;
+        }
+        const auto hull_vertices = [](const mjModel *p_m, int p_mesh) {
+            const int address = p_m->mesh_graphadr[p_mesh];
+            return address < 0 ? 0 : p_m->mesh_graph[address];
+        };
+        if (p_a->mesh_vertnum[i] != p_b->mesh_vertnum[j] || p_a->mesh_facenum[i] != p_b->mesh_facenum[j]
+                || hull_vertices(p_a, i) != hull_vertices(p_b, j)) {
+            if (differing++ == 0) {
+                first_differing = label;
+            }
+        }
+    }
+    if (missing > 0) {
+        add_difference(r_differences, "meshes", itos(missing) + String(missing == 1 ? " mesh is" : " meshes are")
+                + String(" missing from the import, the first: ") + first_missing + String("."), missing, 0.0);
+    }
+    if (differing > 0) {
+        add_difference(r_differences, "mesh shapes", itos(differing) + String(differing == 1 ? " mesh has" : " meshes have")
+                + String(" different numbers of vertices, faces or convex hull vertices, the first: ") + first_differing + String("."), differing, 0.0);
+    }
+}
+
 } // namespace
 
 // The comparison is driven by lists that MuJoCo publishes as "X macros": a
@@ -174,8 +390,10 @@ void compare_names(Array &r_differences, const mjModel *p_a, const mjModel *p_b,
 // one model, m, which is why each field's size is worked out inside a small
 // function taking the model. Most of those variables go unused in any one
 // function, hence the warning being turned off here.
+#if defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-variable"
+#endif
 
 Array mujoco_compare_models(const mjModel *p_original, const mjModel *p_other, int p_steps)
 {
@@ -196,22 +414,31 @@ Array mujoco_compare_models(const mjModel *p_original, const mjModel *p_other, i
         add_difference(differences, "opt", "The physics options differ.", 1, 0.0);
     }
 
-    // 3. Every array field.
+    // 3. Entries that are compared as a whole: bodies' inertia, meshes and
+    // mesh geoms. Where they agree, the original's numbers stand in below.
+    Substitutes substitutes;
+    substitute_body_inertia(substitutes, a, b);
+    const std::vector<int> mesh_match = match_meshes(a, b);
+    compare_meshes(differences, a, b, mesh_match);
+    compare_mesh_geoms(differences, substitutes, a, b, mesh_match);
+
+    // 4. Every array field, entry by entry.
 #define X(type, name, rows, columns) \
     { \
         auto row_count = [](const mjModel *m) -> size_t { MJMODEL_POINTERS_PREAMBLE(m); return size_t(m->rows); }; \
         auto column_count = [](const mjModel *m) -> size_t { MJMODEL_POINTERS_PREAMBLE(m); return size_t(columns); }; \
-        compare_field<type>(differences, #name, a->name, b->name, row_count(a) * column_count(a), row_count(b) * column_count(b), int(column_count(a))); \
+        compare_field<type>(differences, #name, a->name, with_substitutes<type>(substitutes, #name, b->name), \
+                row_count(a) * column_count(a), row_count(b) * column_count(b), int(column_count(a))); \
     }
     MJMODEL_POINTERS
 #undef X
 
-    // 4. Names, where the original has them.
+    // 5. Names, where the original has them.
     compare_names(differences, a, b, mjOBJ_BODY, a->nbody, b->nbody, "body names");
     compare_names(differences, a, b, mjOBJ_JOINT, a->njnt, b->njnt, "joint names");
     compare_names(differences, a, b, mjOBJ_GEOM, a->ngeom, b->ngeom, "geom names");
 
-    // 5. Behavior: simulate both from their initial state and compare where
+    // 6. Behavior: simulate both from their initial state and compare where
     // the joints end up. Only meaningful if they have the same joints.
     if (p_steps > 0 && a->nq == b->nq && a->nv == b->nv && a->nu == b->nu) {
         mjData *data_a = mj_makeData(a);
@@ -239,4 +466,6 @@ Array mujoco_compare_models(const mjModel *p_original, const mjModel *p_other, i
     return differences;
 }
 
+#if defined(__GNUC__)
 #pragma GCC diagnostic pop
+#endif
