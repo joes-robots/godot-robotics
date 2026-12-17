@@ -156,7 +156,7 @@ An attribute that means nothing in the element's current state (a free joint's a
 | # | Decision | Chosen | Alternative | Why |
 |---|----------|--------|-------------|-----|
 | 1 | What the importer reads from | The parsed spec for structure and names; the compiled model for numbers. | The parsed spec only. | MuJoCo resolves degrees, euler angles, `fromto`, frames and the rest, so the importer can't disagree with it. |
-| 2 | Which values become overrides | Only those that differ from what the node would have anyway. Values from a default class in the file are imported as overrides until default classes exist. | Every value. | An imported tree looks like one built by hand. |
+| 2 | Which values become overrides | Only those that differ from what the node would have anyway. Values from a default class in the file were imported as overrides until default classes existed (*replaced in milestone 6*). | Every value. | An imported tree looks like one built by hand. |
 | 3 | Names | Elements gain an optional `mujoco_name` that replaces the node path. The importer sets it where the path would differ from the file's name. | Accept path names. | The compiled model keeps the file's names, for anything outside that refers to them. |
 | 4 | What can't be represented | Skipped and reported, never approximated: element kinds with no node, unsupported geom shapes, unsupported attributes. | Stand-ins. | A stand-in makes a model look complete when it isn't. |
 | 5 | How import is invoked | A `MujocoImporter` class usable from scripts, and an editor command (Project > Tools). | Script only; or a Godot import plugin. | Testable in the editor; an import plugin would discard edits on re-import. |
@@ -169,7 +169,7 @@ An attribute that means nothing in the element's current state (a free joint's a
 - Attributes are set with `set_if_different()`: a value is stored only if it differs from what reading the attribute already gives.
 - Density and mass are read from the spec, because the compiled model keeps mass per body, not per geom.
 - Node names are the file's names made valid for Godot; unnamed elements are `Body`, `Geom`, `Joint` (numbered by Godot when repeated). Every node is owned by the world, so the world saves as a scene.
-- The report counts whole element kinds that were skipped, names each skipped geom and each element with unsupported attributes, and notes flattened default classes. Default classes are counted from the classes the file's geoms and joints use, since MuJoCo offers no list of them; changes to the file's top-level default are imported but not noted.
+- The report counts whole element kinds that were skipped, names each skipped geom and each element with unsupported attributes, and (until milestone 6) noted flattened default classes.
 
 ### How decision 6 is implemented
 
@@ -265,6 +265,35 @@ At the end of milestone 5, on MuJoCo Menagerie as cloned on 2026-12-15 (274 file
 - No differences in meshes, inertia or geom sizes remain.
 - What keeps the rest from matching is what isn't imported yet: materials and geom groups (221 files), actuators (215), sites and keyframes (140), contact exclusions (130), textures (124) and lights (103).
 - Five files differ in simulation, each with contact exclusions, equality constraints, tendons or `condim` left out. The simulation is only compared when both models have the same joints and actuators, so the files missing their actuators aren't simulated; actuators (milestone 7) will bring them into that check.
+
+## Milestone 6: default classes
+
+| # | Decision | Chosen | Alternative | Why |
+|---|----------|--------|-------------|-----|
+| 1 | Representation | `MujocoDefault` nodes under the world, nested to make the class tree; a top-level `main` is the root. A Geom and a Joint section in the inspector, `geom/density` to scripts. | Class resources (`.tres`) assigned like materials. | Mirrors MJCF's `<default>`, and keeps the model in one scene with its tree visible. |
+| 2 | Which class an element uses | `default_class`, else the nearest enclosing body's `child_class`, else main. | Only an explicit class per element. | MJCF's own rule, which imports need. |
+| 3 | Classes in the spec | Real MuJoCo classes, with every geom and joint created from its class, so `to_mjcf()` writes the `<default>` tree. | Resolve in Godot only and write flattened values. | Exported MJCF keeps its structure. The compiled model is the same either way. |
+| 4 | A class value changed while the game runs | Each element inheriting it takes it as its own change: live where the attribute is live, else a rebuild. | Always rebuild. | Tuning a shared value shouldn't restart the simulation. |
+| 5 | Where imported classes go | Directly under the world, main first with the file's other classes nested in it, as in the file. | A Defaults group node. | Matches the file. |
+
+### How decisions 1 to 4 are implemented
+
+- A `MujocoDefault` keeps one `MujocoGeom` and one `MujocoJoint` outside the scene tree as its sections; their overrides are the class's own values (saved as `{section: {attribute: value}}`). A section inherits from its class's parent class. A class shows every attribute (all shapes' size fields, every joint type's), since geoms and joints of any kind may use it.
+- `MujocoElement::get_attribute` takes an override, else the first value found up the class chain (`get_class_value`), else the built-in. Classes are found by name through a cache in the world, rebuilt when classes change. A class's name is its node name or `class_name`, since MJCF class names often contain `/`.
+- `compile()` writes classes before bodies: main's values into the spec's root class, the others with `mjs_addDefault` (which copies the parent class, so parents go first). Geoms and joints are created from their class, always explicitly: given none, MuJoCo takes the body's `childclass`, which an element's own `default_class` may differ from. Bodies write their `childclass` when the class exists.
+- MuJoCo's MJCF writer never writes `class="main"`, so an element naming main inside a body with another `child_class` compiles right but loses that in `to_mjcf()`.
+- A class value changed in a section reaches `MujocoWorld::class_value_changed`, which calls `inherited_value_changed` on every element whose class inherits from that class and which doesn't set the value itself.
+- Attributes that don't apply to a joint's type (a free joint's range) get MuJoCo's built-in value in the spec, not a class's: they are left out of the model, and MJCF's `<freejoint>` takes nothing from classes. But `<joint type="free">` does take a class's range, so the original keeps it in either case; verification no longer compares joint fields that have no effect (a free joint's axis and range, a ball joint's axis and lower range, an unlimited joint's range, which the import leaves at MuJoCo's built-in while the file's class may have set it).
+
+### How decision 5 is implemented
+
+- MuJoCo offers no list of a spec's classes or of their nesting, but its MJCF writer writes the whole tree, so the importer reads names and nesting from that and values from `mjs_findDefault`.
+- A class gets only what it changes from its parent, compared in MuJoCo's terms: main doesn't take MuJoCo's built-in geom size of 0, so a geom added to an imported scene compiles. Of the size fields only the class's own shape's are taken, since MuJoCo's one size array reads as every shape's. Joint angles are still in the file's units in a class, so they are converted by the class's own joint type.
+- Bodies keep their `childclass`. An element names its class only where that differs from the class it would use anyway, and its values are compared with its class-resolved ones as before. A class value that can't be right for every element using it (a range shared by hinge and slide joints) is therefore corrected by the element storing its own, and the compiled model still matches.
+
+### Survey
+
+With classes imported instead of flattened, on the same 274 Menagerie files: **16 match, 230 differ, 28 failed**, as at the end of milestone 5, and every file that matched still does. No import fails to compile. The joint range differences that 14 files had are gone: they were ranges of free and unlimited joints, which have no effect and are no longer compared. Imported scenes now keep the files' classes: 440 class names across Menagerie, nested as in the files.
 
 ## Conventions
 

@@ -35,6 +35,7 @@
 #include <godot_cpp/classes/window.hpp>
 
 #include "mujoco_body.h"
+#include "mujoco_default.h"
 #include "mujoco_editor_plugin.h"
 #include "mujoco_element.h"
 #include "mujoco_geom.h"
@@ -158,6 +159,7 @@ void initialize_gdextension_types(ModuleInitializationLevel p_level)
 	GDREGISTER_CLASS(MujocoGeom);
 	GDREGISTER_CLASS(MujocoJoint);
 	GDREGISTER_CLASS(MujocoInertial);
+	GDREGISTER_CLASS(MujocoDefault);
 	GDREGISTER_CLASS(MujocoImporter);
 }
 

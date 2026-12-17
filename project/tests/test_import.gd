@@ -20,6 +20,7 @@ func run() -> void:
 	test_meshes_and_inertials()
 	test_saving_meshes()
 	test_unused_mesh()
+	test_classes()
 	test_failures()
 	test_import_string()
 	test_verify()
@@ -53,7 +54,8 @@ func test_arm() -> void:
 	check("gravity option, converted", world.get("option_gravity").is_equal_approx(Vector3(0, -5, 0)))
 
 	# Structure: the same tree as the file.
-	check("world-level nodes", world.get_child_count() == 5)
+	check("world-level nodes: the file's classes, then its bodies and geoms", world.get_child_count() == 6
+			and world.get_child(0).get_class() == "MujocoDefault")
 	var upper: Node3D = world.get_node_or_null("upper")
 	var lower: Node3D = world.get_node_or_null("upper/lower")
 	check("bodies nest as in the file", upper != null and lower != null
@@ -131,10 +133,27 @@ func test_arm() -> void:
 	for original_name in ["floor", "upper", "lower", "tip", "shoulder", "elbow", "extend", "upper_geom", "ball", "ball_free", "target", "egg"]:
 		check("the compiled model has '%s' under its original name" % original_name, elements.has(original_name))
 
-	# Report: the default class, and nothing else.
+	# Default classes: kept as in the file, not flattened.
+	var link: Node = world.get_node_or_null("main/link")
+	check("the file's classes are imported, nested in main", link != null and link.get_parent_class() == world.get_node("main"))
+	check("a class holds the file's values for it", link.get("geom/shape") == CAPSULE and is_equal_approx(link.get("geom/radius"), 0.05)
+			and is_equal_approx(link.get("joint/damping"), 0.5))
+	check("only its own shape's size fields", not link.get_overrides()["geom"].has("half_extents") and not link.get_overrides()["geom"].has("radii"))
+	check("main holds nothing the file doesn't change", world.get_node("main").get_overrides().is_empty())
+	check("an element keeps its class", upper_geom.default_class == "link")
+	check("and doesn't store what its class gives it", not upper_geom.has_override("color") and not upper_geom.has_override("radius"))
+
+	# Report: nothing left out.
 	var kinds := report_kinds(importer)
-	check("the report notes the flattened default class", kinds.get("flattened_default", 0) == 1 and report_mentions(importer, "1 default class was flattened"))
-	check("and nothing was skipped", kinds.get("skipped_element", 0) == 0 and kinds.get("skipped_attribute", 0) == 0)
+	check("nothing was skipped", kinds.get("skipped_element", 0) == 0 and kinds.get("skipped_attribute", 0) == 0)
+
+	# A geom added to the imported world compiles as it is: the classes don't
+	# carry MuJoCo's built-in size of 0.
+	var added: Node3D = add(world, ClassDB.instantiate("MujocoGeom"), "Added")
+	check("a new geom in an imported world compiles", world.compile())
+	world.remove_child(added)
+	added.free()
+	world.compile()
 
 	# It behaves: the free ball falls.
 	world.paused = true
@@ -356,6 +375,52 @@ func test_unused_mesh() -> void:
 			<worldbody><geom type="mesh" mesh="used"/></worldbody>
 		</mujoco>""")
 	check("an unused mesh is reported", importer.get_report_text().contains("1 mesh was left out"))
+	world.free()
+
+
+func test_classes() -> void:
+	# Angles in a class are in the file's units until MuJoCo compiles an element
+	# of it; the class's are converted by the class's joint type. A slide joint
+	# using the same class takes the range as a length, and keeps its own.
+	var xml := """
+		<mujoco>
+			<default>
+				<joint range="-1 1"/>
+				<default class="hinged"><joint type="hinge" range="0 90" damping="1"/></default>
+				<default class="robot/arm"><geom density="300"/>
+					<default class="robot/arm/tip"><geom density="100"/></default>
+				</default>
+			</default>
+			<worldbody>
+				<body name="a" childclass="robot/arm">
+					<joint name="pivot" class="hinged"/>
+					<joint name="slider" class="hinged" type="slide"/>
+					<geom size="0.1"/>
+					<body name="b"><geom class="robot/arm/tip" size="0.1"/></body>
+				</body>
+				<!-- <freejoint> takes nothing from classes, main's range included. -->
+				<body name="loose" pos="2 0 0"><freejoint/><geom size="0.1"/></body>
+			</worldbody>
+		</mujoco>"""
+	var importer: Object = ClassDB.instantiate("MujocoImporter")
+	var world: Node3D = importer.import_string(xml)
+	var hinged: Node = world.find_default_class("hinged")
+	check("a class's angle is converted to radians", hinged != null and is_equal_approx(hinged.get("joint/range_upper"), PI / 2))
+	var arm: Node = world.find_default_class("robot/arm")
+	check("a class name a node can't have is kept as class_name", arm != null and arm.class_name == "robot/arm" and not String(arm.name).contains("/"))
+	check("nesting is kept", world.find_default_class("robot/arm/tip").get_parent_class() == arm)
+	check("a body keeps its childclass", world.get_node("a").child_class == "robot/arm")
+	check("an element covered by its body's childclass doesn't name it", world.get_node("a/Geom").default_class == "")
+	check("an element with a class of its own names it", world.get_node("a/b/Geom").default_class == "robot/arm/tip")
+	var slider: Node3D = world.get_node("a/slider")
+	check("a slide joint of the class keeps its own range, as a length", is_equal_approx(slider.range_upper, 90.0))
+	check("the hinge takes the class's", not world.get_node("a/pivot").has_override("range_upper"))
+	add(root, world, "Classes")
+	world.paused = true
+	var differences: Array = importer.verify_string(world, xml)
+	check("the classed model matches its original, its free joint included", differences.is_empty())
+	if not differences.is_empty():
+		print(importer.differences_to_text(differences))
 	world.free()
 
 

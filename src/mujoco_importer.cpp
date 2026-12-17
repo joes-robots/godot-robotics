@@ -2,16 +2,17 @@
 
 #include <cmath>
 #include <map>
-#include <set>
 
 #include <godot_cpp/classes/dir_access.hpp>
 #include <godot_cpp/classes/file_access.hpp>
 #include <godot_cpp/classes/project_settings.hpp>
 #include <godot_cpp/classes/resource_saver.hpp>
+#include <godot_cpp/classes/xml_parser.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 
 #include "mujoco_body.h"
 #include "mujoco_convert.h"
+#include "mujoco_default.h"
 #include "mujoco_geom.h"
 #include "mujoco_inertial.h"
 #include "mujoco_joint.h"
@@ -154,6 +155,9 @@ MujocoWorld *MujocoImporter::build(mjSpec *p_spec, const String &p_fallback_name
 
     meshes.assign(size_t(model->nmesh), Ref<ArrayMesh>());
     import_options(world, model);
+    // Classes first: elements are given theirs as they are imported, and only
+    // store what their class doesn't give them.
+    import_classes(world, p_spec);
     import_children(world, world, mjs_findBody(p_spec, "world"), model);
     report_other_elements(p_spec);
 
@@ -201,6 +205,81 @@ void MujocoImporter::import_options(MujocoWorld *p_world, const mjModel *p_model
     if (differs(option.o_solref, defaults.o_solref, mjNREF) || differs(option.o_solimp, defaults.o_solimp, mjNIMP)
             || differs(option.o_friction, defaults.o_friction, 5)) {
         add_report("skipped_attribute", "", "The contact override options (o_solref, o_solimp, o_friction) are not supported.");
+    }
+}
+
+// ---- Default classes ----
+
+// Each class in the file becomes a MujocoDefault, nested as in the file (main,
+// the root class, holds the others), holding only what it changes from its
+// parent class. MuJoCo offers no list of a spec's classes or of which is in
+// which, but its MJCF writer writes the whole tree, so that is read for names
+// and nesting, and the values come from the spec's classes.
+void MujocoImporter::import_classes(MujocoWorld *p_world, mjSpec *p_spec)
+{
+    char error[1024] = "";
+    char probe[1];
+    const int size = mj_saveXMLString(p_spec, probe, sizeof(probe), error, sizeof(error));
+    std::string xml(size > 0 ? size + 1 : 1, '\0');
+    if (size < 0 || mj_saveXMLString(p_spec, xml.data(), size + 1, error, sizeof(error)) != 0) {
+        add_report("note", "", String("The default classes could not be read (") + String::utf8(error) + String("); each element carries the values it inherits instead."));
+        return;
+    }
+
+    Ref<XMLParser> parser;
+    parser.instantiate();
+    parser->open_buffer(String::utf8(xml.c_str()).to_utf8_buffer());
+    std::vector<MujocoDefault *> open; // the classes the parser is inside
+    const bool degrees = p_spec->compiler.degree;
+    while (parser->read() == OK) {
+        const XMLParser::NodeType type = parser->get_node_type();
+        if ((type != XMLParser::NODE_ELEMENT && type != XMLParser::NODE_ELEMENT_END) || parser->get_node_name() != String("default")) {
+            continue;
+        }
+        if (type == XMLParser::NODE_ELEMENT_END) {
+            if (!open.empty()) {
+                open.pop_back();
+            }
+            continue;
+        }
+
+        // The outermost <default> has no class attribute: it is main.
+        String name = parser->get_named_attribute_value_safe("class");
+        name = name.is_empty() ? String("main") : name;
+        MujocoDefault *parent = open.empty() ? nullptr : open.back();
+        MujocoDefault *node = memnew(MujocoDefault);
+        node->set_name(name.validate_node_name());
+        (parent ? static_cast<Node *>(parent) : static_cast<Node *>(p_world))->add_child(node, true);
+        node->set_owner(p_world);
+        if (String(node->get_name()) != name) {
+            node->set_class_name_override(name); // not a valid node name, or taken
+        }
+
+        const auto spec_class = [p_spec](const MujocoDefault *p_class) -> const mjsDefault * {
+            return p_class->is_main() ? mjs_getSpecDefault(p_spec) : mjs_findDefault(p_spec, p_class->get_class_name().utf8().get_data());
+        };
+        if (const mjsDefault *values = spec_class(node)) {
+            node->import_from_spec(values, parent ? spec_class(parent) : nullptr, degrees);
+        }
+        if (!parser->is_empty()) {
+            open.push_back(node);
+        }
+    }
+}
+
+void MujocoImporter::assign_class(MujocoElement *p_node, mjsElement *p_element)
+{
+    const mjsDefault *given = mjs_getDefault(p_element);
+    if (!given) {
+        return;
+    }
+    const String name = String::utf8(mjs_getString(mjs_getName(given->element)));
+    const MujocoDefault *used = p_node->get_used_class();
+    // Without a main class node, "main" is MuJoCo's built-ins, which an
+    // element without a class uses anyway.
+    const String would_use = used ? used->get_class_name() : String("main");
+    if (name != would_use) {
+        p_node->set_default_class(name);
     }
 }
 
@@ -260,6 +339,7 @@ void MujocoImporter::import_body(Node *p_parent, MujocoWorld *p_world, mjsBody *
 
     MujocoBody *body = memnew(MujocoBody);
     add_node(p_parent, p_world, body, p_body->element, "Body");
+    body->set_child_class(String::utf8(mjs_getString(p_body->childclass)));
     // The body's pose relative to its parent body.
     body->set_transform(mujoco_convert::to_godot(&p_model->body_pos[3 * id], &p_model->body_quat[4 * id]));
     set_if_different(body, "mocap", p_model->body_mocapid[id] >= 0);
@@ -312,6 +392,7 @@ void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *
 
     MujocoGeom *geom = memnew(MujocoGeom);
     add_node(p_parent, p_world, geom, p_geom->element, "Geom");
+    assign_class(geom, p_geom->element);
     // For a mesh geom this is the mesh's center of mass and principal axes,
     // where MuJoCo moves a compiled mesh geom to; see get_mesh.
     geom->set_transform(mujoco_convert::to_godot(&p_model->geom_pos[3 * id], &p_model->geom_quat[4 * id]));
@@ -397,6 +478,7 @@ void MujocoImporter::import_joint(Node *p_parent, MujocoWorld *p_world, mjsJoint
 
     MujocoJoint *joint = memnew(MujocoJoint);
     add_node(p_parent, p_world, joint, p_joint->element, "Joint");
+    assign_class(joint, p_joint->element);
     const int type = p_model->jnt_type[id];
     set_if_different(joint, "type", type);
     // The anchor. The node is left unrotated, so the axis attribute is the
@@ -407,8 +489,10 @@ void MujocoImporter::import_joint(Node *p_parent, MujocoWorld *p_world, mjsJoint
     }
 
     // Limits, already in radians and with "auto" resolved to yes or no.
+    if (type != mjJNT_FREE) {
+        set_if_different(joint, "limited", bool(p_model->jnt_limited[id]));
+    }
     if (type != mjJNT_FREE && p_model->jnt_limited[id]) {
-        joint->set("limited", true);
         if (type != mjJNT_BALL) {
             set_if_different(joint, "range_lower", p_model->jnt_range[2 * id]);
         }
@@ -618,25 +702,6 @@ void MujocoImporter::report_other_elements(mjSpec *p_spec)
             add_report("skipped_element", "", itos(count) + String(" ") + (count == 1 ? kind.singular : kind.plural)
                     + String(count == 1 ? " was" : " were") + String(" skipped: not supported yet."));
         }
-    }
-
-    // Default classes. MuJoCo doesn't offer a list of them, but every element
-    // knows the class it takes its defaults from. Count the distinct classes
-    // in use by the geoms and joints, other than the file's top-level one.
-    const mjsDefault *top_level = mjs_getSpecDefault(p_spec);
-    std::set<const mjsDefault *> classes;
-    for (mjtObj type : { mjOBJ_GEOM, mjOBJ_JOINT }) {
-        for (mjsElement *e = mjs_firstElement(p_spec, type); e; e = mjs_nextElement(p_spec, e)) {
-            const mjsDefault *element_class = mjs_getDefault(e);
-            if (element_class && element_class != top_level) {
-                classes.insert(element_class);
-            }
-        }
-    }
-    if (!classes.empty()) {
-        const int count = int(classes.size());
-        add_report("flattened_default", "", itos(count) + String(count == 1 ? " default class was" : " default classes were")
-                + String(" flattened: each element carries the values it inherited as its own."));
     }
 
     // Compiler settings that change masses after the fact.

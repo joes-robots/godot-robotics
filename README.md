@@ -13,6 +13,7 @@ A Godot extension that brings the [MuJoCo](https://mujoco.org) physics simulator
 Works today:
 
 - Building a model in the editor from `MujocoWorld`, `MujocoBody`, `MujocoGeom`, `MujocoJoint` and `MujocoInertial` nodes, and simulating it with MuJoCo when the scene runs.
+- Default classes (`MujocoDefault`): values that geoms and joints share, as MJCF's `<default>`.
 - Primitive shapes (plane, sphere, capsule, ellipsoid, cylinder, box) and mesh shapes from any Godot mesh; free, ball, slide and hinge joints; mocap bodies.
 - A body's mass and inertia from its geoms, or given explicitly.
 - Reading and driving the simulation from scripts: joint positions and velocities, applied forces, the whole state as arrays.
@@ -21,7 +22,7 @@ Works today:
 
 Not yet:
 
-- Actuators, sensors, sites, tendons, constraints and default classes.
+- Actuators, sensors, sites, tendons and constraints.
 - Any platform other than Linux x86_64 and Windows x86_64.
 
 The order these are planned in is in [docs/roadmap.md](docs/roadmap.md).
@@ -65,6 +66,7 @@ Then open the `project/` folder in Godot.
 | `MujocoBody` | A rigid body. Its transform is its pose relative to its parent body. |
 | `MujocoGeom` | A shape on a body, for collision and mass. Draws itself. |
 | `MujocoJoint` | What lets a body move relative to its parent. A body with no joint is fixed to its parent. |
+| `MujocoDefault` | A default class: values that the geoms and joints using it take when they don't set their own. Classes nest. |
 | `MujocoInertial` | A body's mass and inertia, given explicitly instead of worked out from its geoms. Its position is the center of mass. |
 
 The node tree is the model: MuJoCo's model is rebuilt from it whenever its structure changes. The reasoning behind this and the other design decisions is in [docs/architecture.md](docs/architecture.md).

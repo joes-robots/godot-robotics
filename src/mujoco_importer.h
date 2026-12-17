@@ -13,8 +13,8 @@ class MujocoWorld;
 class MujocoElement;
 
 // Reads an MJCF file (MuJoCo's XML format) into the same nodes you would build
-// by hand: a MujocoWorld with MujocoBody, MujocoGeom, MujocoJoint and
-// MujocoInertial nodes below it.
+// by hand: a MujocoWorld with MujocoBody, MujocoGeom, MujocoJoint,
+// MujocoInertial and MujocoDefault nodes below it.
 //
 //   var importer := MujocoImporter.new()
 //   var world := importer.import_file("res://robot.xml")
@@ -28,6 +28,10 @@ class MujocoElement;
 // numbers from the compiled model, where MuJoCo has already resolved every
 // alternative way MJCF has of writing them: angles in degrees, orientations as
 // euler angles, capsules given by their two ends, poses nested in frames.
+//
+// Default classes are kept: each becomes a MujocoDefault holding what the file
+// changes in it, bodies keep their childclass and elements their class, and an
+// element stores only the values its class doesn't give it.
 //
 // What it leaves out. Anything there is no node or attribute for is skipped,
 // never approximated, and listed in the report.
@@ -52,7 +56,7 @@ public:
     godot::String get_error() const;
 
     // What the last import left out or changed. Each entry is a Dictionary:
-    //   kind     "skipped_element", "skipped_attribute", "flattened_default" or "note"
+    //   kind     "skipped_element", "skipped_attribute" or "note"
     //   element  the name of the element concerned, or "" for the whole file
     //   message  what happened, in words
     godot::Array get_report() const;
@@ -96,6 +100,10 @@ private:
 
     MujocoWorld *build(mjSpec *p_spec, const godot::String &p_fallback_name);
     void import_options(MujocoWorld *p_world, const mjModel *p_model);
+    void import_classes(MujocoWorld *p_world, mjSpec *p_spec);
+    // Gives p_node a default_class if the class MuJoCo gave p_element isn't
+    // the one p_node would use anyway.
+    static void assign_class(MujocoElement *p_node, mjsElement *p_element);
     void import_children(godot::Node *p_parent, MujocoWorld *p_world, mjsBody *p_body, const mjModel *p_model);
     void import_body(godot::Node *p_parent, MujocoWorld *p_world, mjsBody *p_body, const mjModel *p_model);
     void import_geom(godot::Node *p_parent, MujocoWorld *p_world, mjsGeom *p_geom, const mjModel *p_model);

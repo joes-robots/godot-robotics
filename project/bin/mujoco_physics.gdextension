@@ -11,6 +11,7 @@ MujocoBody = "res://bin/icons/MujocoBody.svg"
 MujocoGeom = "res://bin/icons/MujocoGeom.svg"
 MujocoJoint = "res://bin/icons/MujocoJoint.svg"
 MujocoInertial = "res://bin/icons/MujocoInertial.svg"
+MujocoDefault = "res://bin/icons/MujocoDefault.svg"
 
 [libraries]
 ; Relative paths ensure that our GDExtension can be placed anywhere in the project directory.
