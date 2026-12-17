@@ -120,7 +120,7 @@ func test_joint_state() -> void:
 	# Ball and free joints have no single number.
 	hinge.type = BALL
 	world.compile()
-	check("joint_position is greyed out on a ball joint", property_info(hinge, "joint_position").usage & PROPERTY_USAGE_READ_ONLY != 0)
+	check("joint_position is grayed out on a ball joint", property_info(hinge, "joint_position").usage & PROPERTY_USAGE_READ_ONLY != 0)
 	check("and on a ball joint's velocity", property_info(hinge, "joint_velocity").usage & PROPERTY_USAGE_READ_ONLY != 0)
 	hinge.joint_position = 1.0  # prints an error and does nothing
 	check_near("setting it on a ball joint is refused", hinge.joint_position, 0.0, 1e-12)

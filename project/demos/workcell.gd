@@ -10,13 +10,13 @@ extends Node3D
 ## `applied_force` to push it, and the world's `get_time()` as the clock.
 
 ## One entry per driven joint: where it is in the scene, how hard to push per
-## unit of error, and its target as a centre, a swing and a speed.
+## unit of error, and its target as a center, a swing and a speed.
 const JOINTS := [
-	{"path": "Turret/Yaw", "gain": 150.0, "centre": 0.0, "swing": 0.9, "speed": 0.5, "phase": 0.0},
-	{"path": "Turret/UpperArm/Shoulder", "gain": 500.0, "centre": 0.0, "swing": 0.3, "speed": 0.8, "phase": 0.0},
-	{"path": "Turret/UpperArm/Forearm/Elbow", "gain": 300.0, "centre": 0.0, "swing": 0.45, "speed": 0.8, "phase": 1.2},
-	{"path": "Turret/UpperArm/Forearm/Wrist/Roll", "gain": 20.0, "centre": 0.0, "swing": 1.2, "speed": 1.1, "phase": 0.0},
-	{"path": "Turret/UpperArm/Forearm/Wrist/Hand/Pitch", "gain": 20.0, "centre": 0.0, "swing": 0.5, "speed": 1.6, "phase": 0.5},
+	{"path": "Turret/Yaw", "gain": 150.0, "center": 0.0, "swing": 0.9, "speed": 0.5, "phase": 0.0},
+	{"path": "Turret/UpperArm/Shoulder", "gain": 500.0, "center": 0.0, "swing": 0.3, "speed": 0.8, "phase": 0.0},
+	{"path": "Turret/UpperArm/Forearm/Elbow", "gain": 300.0, "center": 0.0, "swing": 0.45, "speed": 0.8, "phase": 1.2},
+	{"path": "Turret/UpperArm/Forearm/Wrist/Roll", "gain": 20.0, "center": 0.0, "swing": 1.2, "speed": 1.1, "phase": 0.0},
+	{"path": "Turret/UpperArm/Forearm/Wrist/Hand/Pitch", "gain": 20.0, "center": 0.0, "swing": 0.5, "speed": 1.6, "phase": 0.5},
 ]
 
 ## The two fingers open and close together.
@@ -34,7 +34,7 @@ func _physics_process(_delta: float) -> void:
 
 	for entry in JOINTS:
 		var joint: MujocoJoint = world.get_node(entry.path)
-		var target: float = entry.centre + entry.swing * sin(entry.speed * time + entry.phase)
+		var target: float = entry.center + entry.swing * sin(entry.speed * time + entry.phase)
 		joint.applied_force = entry.gain * (target - joint.joint_position)
 
 	# 0 is closed (as built); the fingers open to FINGER_TRAVEL and back.

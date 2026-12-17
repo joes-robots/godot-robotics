@@ -10,7 +10,7 @@ class MujocoBody;
 // one, these values are used instead and the body's geoms add no mass. Most
 // robot models describe their links this way, with values from CAD.
 //
-// It goes under the MujocoBody it describes. Its position is the body's centre
+// It goes under the MujocoBody it describes. Its position is the body's center
 // of mass and its rotation the body's principal axes of inertia. A body takes
 // its first MujocoInertial; one anywhere else (directly under the world, under
 // a geom, or a second one in a body) has no effect, and the editor says so.

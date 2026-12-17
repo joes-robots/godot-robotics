@@ -77,7 +77,7 @@ func test_arm() -> void:
 	check("box position is converted", box.position.is_equal_approx(Vector3(1, 0.3, 0)))
 
 	var upper_geom: Node3D = world.get_node("upper/upper_geom")
-	# fromto="0 0 0  0 0 0.4": a capsule 0.4 long, so half-length 0.2, centred
+	# fromto="0 0 0  0 0 0.4": a capsule 0.4 long, so half-length 0.2, centered
 	# 0.2 along the body's z, which is Godot's y.
 	check("a capsule given by its ends is resolved", upper_geom.shape == CAPSULE
 			and is_equal_approx(upper_geom.radius, 0.05) and is_equal_approx(upper_geom.half_length, 0.2)
@@ -194,7 +194,7 @@ func test_meshes_and_inertials() -> void:
 	check("an <inertial> becomes a MujocoInertial", cart_inertial != null and cart_inertial.get_class() == "MujocoInertial")
 	check_near("its mass", cart_inertial.mass, 3.0, 1e-9)
 	# MuJoCo (0.1, 0.05, 0) is Godot (0.1, 0, -0.05).
-	check("its centre of mass, converted", cart_inertial.position.is_equal_approx(Vector3(0.1, 0, -0.05)))
+	check("its center of mass, converted", cart_inertial.position.is_equal_approx(Vector3(0.1, 0, -0.05)))
 	check("a full inertia matrix arrives as principal axes (a rotated node)", not cart_inertial.basis.is_equal_approx(Basis.IDENTITY))
 	var plate_inertial: Node3D = world.get_node("plate/Inertial")
 	# diaginertia="0.1 0.1 0.2" about MuJoCo's x, y, z is (0.1, 0.2, 0.1) about Godot's.

@@ -143,7 +143,7 @@ mjsBody *MujocoInertial::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Tran
     // Mass and inertia are always written: their defaults are ours, not MuJoCo's.
     p_body->mass = get_attribute(MASS);
     to_mujoco_inertia(get_attribute(INERTIA), p_body->inertia);
-    // The node's pose in its body is the inertial frame: the centre of mass and
+    // The node's pose in its body is the inertial frame: the center of mass and
     // the principal axes.
     mujoco_convert::to_mujoco(p_transform, p_body->ipos, p_body->iquat);
     // An inertial can't contain other elements.

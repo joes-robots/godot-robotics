@@ -39,7 +39,7 @@ func property_info(node: Object, property_name: String) -> Dictionary:
 	return {}
 
 
-func is_greyed_out(node: Object, property_name: String) -> bool:
+func is_grayed_out(node: Object, property_name: String) -> bool:
 	return property_info(node, property_name).usage & PROPERTY_USAGE_READ_ONLY != 0
 
 
@@ -117,37 +117,37 @@ func test_attributes_reach_the_model() -> void:
 
 
 func test_greying_out() -> void:
-	var parts := new_jointed_body("Grey")
+	var parts := new_jointed_body("Gray")
 	var world: Node3D = parts[0]
 	var joint: Node3D = parts[2]
 
-	check("unlimited hinge: the range is greyed out", is_greyed_out(joint, "range_lower") and is_greyed_out(joint, "range_upper"))
+	check("unlimited hinge: the range is grayed out", is_grayed_out(joint, "range_lower") and is_grayed_out(joint, "range_upper"))
 	joint.limited = true
-	check("hinge: nothing greyed out", not is_greyed_out(joint, "axis") and not is_greyed_out(joint, "range_lower") and not is_greyed_out(joint, "range_upper")
-			and not is_greyed_out(joint, "ref") and not is_greyed_out(joint, "damping"))
+	check("hinge: nothing grayed out", not is_grayed_out(joint, "axis") and not is_grayed_out(joint, "range_lower") and not is_grayed_out(joint, "range_upper")
+			and not is_grayed_out(joint, "ref") and not is_grayed_out(joint, "damping"))
 	check("hinge: range is shown in degrees", property_info(joint, "range_lower").hint_string.contains("radians_as_degrees")
 			and property_info(joint, "range_upper").hint_string.contains("radians_as_degrees"))
 
 	joint.type = SLIDE
-	check("slide: nothing greyed out", not is_greyed_out(joint, "axis") and not is_greyed_out(joint, "range_lower") and not is_greyed_out(joint, "range_upper"))
+	check("slide: nothing grayed out", not is_grayed_out(joint, "axis") and not is_grayed_out(joint, "range_lower") and not is_grayed_out(joint, "range_upper"))
 	check("slide: range is a length, not shown in degrees", not property_info(joint, "range_upper").hint_string.contains("radians_as_degrees"))
 
 	joint.type = BALL
-	check("ball: axis, ref and springref are greyed out", is_greyed_out(joint, "axis") and is_greyed_out(joint, "ref") and is_greyed_out(joint, "springref"))
-	check("ball: the lower limit is greyed out too (it is always 0)", is_greyed_out(joint, "range_lower"))
-	check("ball: the upper limit and damping are not", not is_greyed_out(joint, "range_upper") and not is_greyed_out(joint, "damping"))
+	check("ball: axis, ref and springref are grayed out", is_grayed_out(joint, "axis") and is_grayed_out(joint, "ref") and is_grayed_out(joint, "springref"))
+	check("ball: the lower limit is grayed out too (it is always 0)", is_grayed_out(joint, "range_lower"))
+	check("ball: the upper limit and damping are not", not is_grayed_out(joint, "range_upper") and not is_grayed_out(joint, "damping"))
 
 	joint.type = FREE
-	check("free: axis, limits, ref and springref are greyed out", is_greyed_out(joint, "axis") and is_greyed_out(joint, "limited")
-			and is_greyed_out(joint, "range_lower") and is_greyed_out(joint, "range_upper")
-			and is_greyed_out(joint, "ref") and is_greyed_out(joint, "springref"))
-	check("free: type and damping are not", not is_greyed_out(joint, "type") and not is_greyed_out(joint, "damping"))
+	check("free: axis, limits, ref and springref are grayed out", is_grayed_out(joint, "axis") and is_grayed_out(joint, "limited")
+			and is_grayed_out(joint, "range_lower") and is_grayed_out(joint, "range_upper")
+			and is_grayed_out(joint, "ref") and is_grayed_out(joint, "springref"))
+	check("free: type and damping are not", not is_grayed_out(joint, "type") and not is_grayed_out(joint, "damping"))
 
-	# A greyed-out attribute keeps its value but is left out of the model.
+	# A grayed-out attribute keeps its value but is left out of the model.
 	joint.axis = Vector3(1, 0, 0)
 	joint.range_lower = -1
 	joint.range_upper = 1
-	check("greyed-out values are kept", joint.has_override("axis") and joint.has_override("range_upper"))
+	check("grayed-out values are kept", joint.has_override("axis") and joint.has_override("range_upper"))
 	var attributes := compiled_joint(world)
 	check("but not written to the model", not attributes.has("axis") and not attributes.has("range"))
 	joint.type = HINGE

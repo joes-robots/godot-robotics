@@ -117,7 +117,7 @@ bool MujocoJoint::applies(int p_index) const
 
 void MujocoJoint::customize_attribute_property(int p_index, PropertyInfo &r_property) const
 {
-    // Greyed out: shown, but not editable.
+    // Grayed out: shown, but not editable.
     if (!applies(p_index)) {
         r_property.usage |= PROPERTY_USAGE_READ_ONLY;
     }
@@ -131,7 +131,7 @@ void MujocoJoint::customize_attribute_property(int p_index, PropertyInfo &r_prop
     }
 }
 
-// Changing the type changes which attributes are greyed out and which are
+// Changing the type changes which attributes are grayed out and which are
 // angles; `limited` greys the range in and out.
 bool MujocoJoint::changes_attribute_presentation(int p_index) const
 {
@@ -376,7 +376,7 @@ void MujocoJoint::set_applied_force(double p_force)
     world->get_data()->qfrc_applied[get_qvel_address()] = p_force;
 }
 
-// Adjusts how the state properties appear in the inspector. They are greyed
+// Adjusts how the state properties appear in the inspector. They are grayed
 // out where they can't be used: on ball and free joints, and in the editor,
 // where nothing is simulating. On a hinge, position and velocity are angles.
 void MujocoJoint::_validate_property(PropertyInfo &p_property) const

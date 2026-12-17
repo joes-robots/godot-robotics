@@ -220,7 +220,7 @@ Vector3 MujocoBody::get_angular_velocity() const
     return to_global.xform(mujoco_convert::to_godot(&velocity[0]));
 }
 
-// The state properties are greyed out in the editor, where nothing is simulating.
+// The state properties are grayed out in the editor, where nothing is simulating.
 void MujocoBody::_validate_property(PropertyInfo &p_property) const
 {
     if (p_property.name != StringName("applied_force") && p_property.name != StringName("applied_torque")) {

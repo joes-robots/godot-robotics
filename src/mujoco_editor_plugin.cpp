@@ -70,7 +70,7 @@ void perpendiculars(const Vector3 &p_axis, Vector3 &r_u, Vector3 &r_v)
     r_v = p_axis.cross(r_u);
 }
 
-// A ring of the given radius around p_axis, centred on p_center.
+// A ring of the given radius around p_axis, centered on p_center.
 void add_ring(PackedVector3Array &r_lines, const Vector3 &p_center, const Vector3 &p_axis, float p_radius)
 {
     Vector3 u, v;
@@ -191,7 +191,7 @@ void MujocoInertialGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gizmo)
         materials_created = true;
     }
 
-    // In the inertial node's own frame: the centre of mass is the origin and
+    // In the inertial node's own frame: the center of mass is the origin and
     // the principal axes are the node's axes.
     const Vector3 h = inertial->get_equivalent_box_half_extents();
     PackedVector3Array lines;
@@ -210,7 +210,7 @@ void MujocoInertialGizmoPlugin::_redraw(const Ref<EditorNode3DGizmo> &p_gizmo)
             }
         }
     }
-    // A cross at the centre of mass, a fifth of the box's largest half-side
+    // A cross at the center of mass, a fifth of the box's largest half-side
     // (and never so small it can't be seen).
     const float cross = MAX(0.2f * MAX(h.x, MAX(h.y, h.z)), 0.01f);
     add_line(lines, Vector3(-cross, 0, 0), Vector3(cross, 0, 0));

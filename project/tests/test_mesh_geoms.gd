@@ -215,7 +215,7 @@ func test_drawing_and_saving() -> void:
 	var visual := geom.get_child(0, true) as MeshInstance3D
 	check("a mesh geom draws its mesh", visual != null and visual.mesh == mesh)
 	geom.color = Color(0, 1, 0)
-	check("in the geom's colour", (visual.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color(0, 1, 0)))
+	check("in the geom's color", (visual.material_override as StandardMaterial3D).albedo_color.is_equal_approx(Color(0, 1, 0)))
 
 	geom.owner = null
 	var scene := PackedScene.new()

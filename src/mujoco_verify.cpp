@@ -211,7 +211,7 @@ Array mujoco_compare_models(const mjModel *p_original, const mjModel *p_other, i
     compare_names(differences, a, b, mjOBJ_JOINT, a->njnt, b->njnt, "joint names");
     compare_names(differences, a, b, mjOBJ_GEOM, a->ngeom, b->ngeom, "geom names");
 
-    // 5. Behaviour: simulate both from their initial state and compare where
+    // 5. Behavior: simulate both from their initial state and compare where
     // the joints end up. Only meaningful if they have the same joints.
     if (p_steps > 0 && a->nq == b->nq && a->nv == b->nv && a->nu == b->nu) {
         mjData *data_a = mj_makeData(a);

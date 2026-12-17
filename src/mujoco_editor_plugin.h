@@ -58,9 +58,9 @@ private:
 
 // Draws each MujocoInertial in the editor as its equivalent inertia box: the
 // uniform box with the same mass and moments, along its principal axes, as
-// MuJoCo's own viewer shows inertia. A small cross marks the centre of mass.
+// MuJoCo's own viewer shows inertia. A small cross marks the center of mass.
 // Drawn on top of everything, since it usually sits inside the body's geoms.
-// A greyed version is drawn for an inertial that has no effect.
+// A grayed version is drawn for an inertial that has no effect.
 class MujocoInertialGizmoPlugin : public godot::EditorNode3DGizmoPlugin {
     GDCLASS(MujocoInertialGizmoPlugin, godot::EditorNode3DGizmoPlugin);
 

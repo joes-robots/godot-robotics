@@ -340,7 +340,7 @@ bool MujocoWorld::advance(int p_steps)
     // part of what mj_step does (no collision detection, no solver); the next
     // step repeats them, which costs little.
     mj_kinematics(model.get(), data.get()); // body poses
-    mj_comPos(model.get(), data.get());     // centre-of-mass quantities, needed by...
+    mj_comPos(model.get(), data.get());     // center-of-mass quantities, needed by...
     mj_comVel(model.get(), data.get());     // ...body velocities
     return true;
 }

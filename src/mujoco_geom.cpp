@@ -90,7 +90,7 @@ bool is_mesh_attribute(int p_index) {
 // sharing a Mesh resource can share the asset.
 const char *const MESH_USER_KEY = "godot_mesh";
 
-// How large an infinite plane (half-size 0) is drawn, in metres across.
+// How large an infinite plane (half-size 0) is drawn, in meters across.
 const float INFINITE_PLANE_DRAWN_SIZE = 200.0f;
 
 } // namespace
@@ -157,7 +157,7 @@ bool MujocoGeom::applies(int p_index) const
     return true;
 }
 
-// Size and mesh attributes of other shapes are hidden, not greyed out: they are
+// Size and mesh attributes of other shapes are hidden, not grayed out: they are
 // alternatives to one another, and listing them all would bury the ones in use.
 void MujocoGeom::customize_attribute_property(int p_index, PropertyInfo &r_property) const
 {
@@ -476,7 +476,7 @@ mjsBody *MujocoGeom::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transfor
     mjsGeom *geom = mjs_addGeom(p_body, nullptr);
     mjs_setName(geom->element, get_mujoco_name().utf8().get_data());
     // For a mesh, this places the mesh's own origin and axes (those of its
-    // vertices); MuJoCo moves the compiled geom to the mesh's centre of mass.
+    // vertices); MuJoCo moves the compiled geom to the mesh's center of mass.
     mujoco_convert::to_mujoco(p_transform, geom->pos, geom->quat);
     if (!mesh_name.is_empty()) {
         mjs_setString(geom->meshname, mesh_name.utf8().get_data());
@@ -695,7 +695,7 @@ bool MujocoGeom::get_draw_shape() const
 
 // ---- Live attributes ----
 
-// Friction and colour are plain numbers in the compiled model. Shape, size,
+// Friction and color are plain numbers in the compiled model. Shape, size,
 // density and mass are not: they determine the body's inertia and what the
 // geom collides with, which are worked out when the model is compiled.
 bool MujocoGeom::write_live(int p_index, MujocoWorld &p_world) const

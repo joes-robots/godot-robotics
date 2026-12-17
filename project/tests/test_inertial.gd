@@ -93,7 +93,7 @@ func test_in_the_model() -> void:
 	check("the body has an inertial", not attributes.is_empty())
 	check_numbers("mass", attributes.get("mass", ""), "2.5")
 	check_numbers("moments, in MuJoCo's axis order", attributes.get("diaginertia", ""), "0.1 0.2 0.3")
-	check_numbers("centre of mass, converted", attributes.get("pos", ""), "0 2 1")
+	check_numbers("center of mass, converted", attributes.get("pos", ""), "0 2 1")
 
 	# Rotating the node turns the principal axes. A quarter turn about Godot's
 	# y is a quarter turn about MuJoCo's z.

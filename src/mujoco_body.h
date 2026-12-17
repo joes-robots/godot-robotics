@@ -39,7 +39,7 @@
 // ----------------
 //   applied_force, applied_torque
 //           an external force (N) and torque (N m) on the body, in global
-//           coordinates, acting at its centre of mass. They stay in effect
+//           coordinates, acting at its center of mass. They stay in effect
 //           until changed; reset() and recompiling clear them.
 //   get_linear_velocity(), get_angular_velocity()
 //           the body's velocity at its origin and its rate of rotation, in

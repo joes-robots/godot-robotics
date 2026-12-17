@@ -312,7 +312,7 @@ void MujocoImporter::import_geom(Node *p_parent, MujocoWorld *p_world, mjsGeom *
 
     MujocoGeom *geom = memnew(MujocoGeom);
     add_node(p_parent, p_world, geom, p_geom->element, "Geom");
-    // For a mesh geom this is the mesh's centre of mass and principal axes,
+    // For a mesh geom this is the mesh's center of mass and principal axes,
     // where MuJoCo moves a compiled mesh geom to; see get_mesh.
     geom->set_transform(mujoco_convert::to_godot(&p_model->geom_pos[3 * id], &p_model->geom_quat[4 * id]));
     set_if_different(geom, "shape", shape);
@@ -456,12 +456,12 @@ Ref<ArrayMesh> MujocoImporter::get_mesh(int p_mesh_id, const mjModel *p_model)
     }
 
     // The vertices stay as MuJoCo compiled them: scaled, and moved to the
-    // mesh's centre of mass and principal axes, not back to the frame of the
+    // mesh's center of mass and principal axes, not back to the frame of the
     // file they came from. Rotating them back in single precision moves them
     // by rounding, and a convex hull with coplanar faces can come out
     // differently from that, changing contacts. Kept as they are, rebuilding
     // gives MuJoCo almost exactly its own numbers, and the simulation matches.
-    // So an imported mesh's origin is its centre of mass, not its file's origin.
+    // So an imported mesh's origin is its center of mass, not its file's origin.
     const float *vertices = &p_model->mesh_vert[3 * p_model->mesh_vertadr[p_mesh_id]];
     const float *normals = &p_model->mesh_normal[3 * p_model->mesh_normaladr[p_mesh_id]];
     const int *faces = &p_model->mesh_face[3 * p_model->mesh_faceadr[p_mesh_id]];

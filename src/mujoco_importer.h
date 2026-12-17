@@ -33,11 +33,12 @@ class MujocoElement;
 // never approximated, and listed in the report.
 //
 // Meshes. Each mesh the file's geoms use becomes an ArrayMesh, shared by the
-// geoms that use it. Its vertices are as MuJoCo compiled them: centred on the
-// mesh's centre of mass and turned to its principal axes (not in the mesh
-// file's own frame), which keeps the rebuilt model's contacts the same. They are held in memory
-// (embedded in the world) until save_meshes() writes them to files, which the
-// editor's Import MJCF command does before saving the scene.
+// geoms that use it. Its vertices are as MuJoCo compiled them: centered on the
+// mesh's center of mass and turned to its principal axes (not in the mesh
+// file's own frame), which keeps the rebuilt model's contacts the same. They
+// are held in memory (embedded in the world) until save_meshes() writes them
+// to files, which the editor's Import MJCF command does before saving the
+// scene.
 class MujocoImporter : public godot::RefCounted {
     GDCLASS(MujocoImporter, godot::RefCounted);
 

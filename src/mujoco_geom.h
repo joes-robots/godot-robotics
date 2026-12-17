@@ -47,7 +47,7 @@ class MeshInstance3D;
 //   Geoms whose mesh, mesh_inertia and max_hull_vertices all agree share one
 //   MuJoCo mesh asset. Editing the Mesh resource itself rebuilds the model.
 //
-//   color         the geom's colour (MJCF's rgba).
+//   color         the geom's color (MJCF's rgba).
 //   density       kg/m^3; the geom's mass is its volume times this.
 //   mass          kg. If set, it is used instead of density. -1 = use density.
 //   friction_sliding, friction_torsional, friction_rolling
@@ -60,7 +60,7 @@ class MeshInstance3D;
 // Drawing
 // -------
 // A geom draws its own shape, in the editor and in the running game, in its
-// rgba colour. Turn `draw_shape` off to hide that, for instance when a
+// rgba color. Turn `draw_shape` off to hide that, for instance when a
 // MeshInstance3D child shows a detailed model instead. (`draw_shape` is a plain
 // Godot property, not a MuJoCo attribute: it has no effect on the model.)
 //
