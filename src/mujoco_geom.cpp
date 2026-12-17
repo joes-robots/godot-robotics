@@ -550,6 +550,28 @@ void MujocoGeom::write_class_values(mjsDefault *p_default) const
     }
 }
 
+// Only what the class changes from its parent is set, compared in MuJoCo's own
+// terms: a class that leaves the size at MuJoCo's 0 sets nothing, so a geom of
+// that class keeps our size defaults and still compiles.
+void MujocoGeom::import_class_values(const mjsDefault *p_class, const mjsDefault *p_parent, bool p_degrees)
+{
+    mjsGeom built_in;
+    mjs_defaultGeom(&built_in);
+    const mjsGeom &parent = p_parent ? *p_parent->geom : built_in;
+    for (int i = 0; i < ATTRIBUTE_COUNT; i++) {
+        // MuJoCo's one size array reads as every shape's size fields; only
+        // those of the class's own shape (set first, as SHAPE comes first) are
+        // taken. A geom of another shape gets its own sizes from the importer.
+        if (is_size_attribute(i) && !applies(i)) {
+            continue;
+        }
+        const Variant value = read(*p_class->geom, i);
+        if (value.get_type() != Variant::NIL && value != read(parent, i)) {
+            set(get_attribute_name(i), value);
+        }
+    }
+}
+
 // ---- Drawing ----
 
 // A Godot mesh in the form of this geom. Godot's primitive meshes take full

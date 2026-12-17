@@ -61,6 +61,9 @@ public:
     MujocoElement *get_section(const godot::String &p_section) const;
     // Writes this class's own values into a MuJoCo class.
     void write_to_spec(mjsDefault *p_default) const;
+    // For the importer: takes as this class's own values what MuJoCo class
+    // p_class changes from p_parent (nullptr: from MuJoCo's built-ins).
+    void import_from_spec(const mjsDefault *p_class, const mjsDefault *p_parent, bool p_degrees);
 
     // All sections' own values, {section: {attribute: value}}. Scenes save this.
     void set_overrides(const godot::Dictionary &p_overrides);

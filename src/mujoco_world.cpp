@@ -262,6 +262,11 @@ void MujocoWorld::for_each_element(Node *p_node, const F &p_function)
 void MujocoWorld::default_classes_changed()
 {
     classes_dirty = true;
+    // Outside the scene tree (being built by the importer, say) there is no
+    // inspector or warning to refresh, and nothing to compile.
+    if (!is_inside_tree()) {
+        return;
+    }
     request_recompile();
     // What elements inherit, and which classes clash, may have changed.
     for_each_element(this, [](MujocoElement *p_element) { p_element->classes_changed(); });

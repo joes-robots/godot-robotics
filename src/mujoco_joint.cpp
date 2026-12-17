@@ -231,9 +231,16 @@ mjsBody *MujocoJoint::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transfo
     mujoco_convert::to_mujoco(p_transform.origin, joint->pos);
 
     // Overridden attributes that apply to this joint's type are written.
+    // Those that don't apply (a free joint's range, say) are left out of the
+    // model altogether: MuJoCo's built-in value, not one from the class, as
+    // MJCF's <freejoint> takes nothing from classes.
+    mjsJoint built_in;
+    mjs_defaultJoint(&built_in);
     for (int i = 0; i < ATTRIBUTE_COUNT; i++) {
         Variant value;
-        if (get_override(i, value) && applies(i)) {
+        if (!applies(i)) {
+            write(*joint, i, read(built_in, i));
+        } else if (get_override(i, value)) {
             write(*joint, i, value);
         }
     }
@@ -268,6 +275,29 @@ void MujocoJoint::write_class_values(mjsDefault *p_default) const
         if (get_override(i, value)) {
             write(*p_default->joint, i, value);
         }
+    }
+}
+
+// Only what the class changes from its parent is set. A class's angles are as
+// the file wrote them (MuJoCo converts degrees when it compiles an element, by
+// the element's type); here they are converted by the class's own type. A
+// joint of another type using the class still compiles right: the importer
+// gives each joint its own value wherever its class's differs from MuJoCo's.
+void MujocoJoint::import_class_values(const mjsDefault *p_class, const mjsDefault *p_parent, bool p_degrees)
+{
+    mjsJoint built_in;
+    mjs_defaultJoint(&built_in);
+    const mjsJoint &parent = p_parent ? *p_parent->joint : built_in;
+    const bool angles = p_degrees && (p_class->joint->type == mjJNT_HINGE || p_class->joint->type == mjJNT_BALL);
+    for (int i = 0; i < ATTRIBUTE_COUNT; i++) {
+        Variant value = read(*p_class->joint, i);
+        if (value.get_type() == Variant::NIL || value == read(parent, i)) {
+            continue;
+        }
+        if (angles && (i == RANGE_LOWER || i == RANGE_UPPER || i == REF || i == SPRINGREF)) {
+            value = Math::deg_to_rad(double(value));
+        }
+        set(get_attribute_name(i), value);
     }
 }
 

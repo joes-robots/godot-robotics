@@ -115,6 +115,10 @@ public:
     // Writes this element's own (overridden) values into the matching section
     // of a MuJoCo class. For the elements a MujocoDefault keeps.
     virtual void write_class_values(mjsDefault *p_default) const {}
+    // The reverse, for the importer: sets this section's own values to what
+    // MuJoCo class p_class changes from p_parent (nullptr: from MuJoCo's
+    // built-ins). p_degrees: the file gives angles in degrees.
+    virtual void import_class_values(const mjsDefault *p_class, const mjsDefault *p_parent, bool p_degrees) {}
     // True for the elements a MujocoDefault keeps for its sections.
     bool is_class_section() const { return class_owner != nullptr; }
     // Called by the world when a class's value for attribute p_index changed;

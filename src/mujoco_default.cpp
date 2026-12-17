@@ -106,6 +106,13 @@ void MujocoDefault::write_to_spec(mjsDefault *p_default) const
     }
 }
 
+void MujocoDefault::import_from_spec(const mjsDefault *p_class, const mjsDefault *p_parent, bool p_degrees)
+{
+    for (MujocoElement *section : sections) {
+        section->import_class_values(p_class, p_parent, p_degrees);
+    }
+}
+
 void MujocoDefault::section_value_changed(const MujocoElement *p_section, int p_index)
 {
     if (MujocoWorld *world = get_world()) {

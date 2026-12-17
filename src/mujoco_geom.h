@@ -85,6 +85,7 @@ public:
     mjtObj get_mujoco_type() const override { return mjOBJ_GEOM; }
     const char *get_class_section() const override { return "geom"; }
     void write_class_values(mjsDefault *p_default) const override;
+    void import_class_values(const mjsDefault *p_class, const mjsDefault *p_parent, bool p_degrees) override;
 
     // A Godot mesh in the form of this geom's shape, at its size. Invalid for
     // a shape this class can't draw.
