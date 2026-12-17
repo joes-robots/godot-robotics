@@ -19,12 +19,12 @@ An earlier attempt, kept under the tag `archive/first-pass` (also the branch `mu
 | Demo | `demos/workcell.tscn`: a scripted arm with a gripper, a chain and a sprung platform. |
 | 4. Windows build | Building, testing and running on Windows x86_64 with MSVC, and in CI. |
 | 5. Inertia and meshes | `MujocoInertial` (explicit mass and inertia), mesh and ellipsoid geoms, importing all three, mesh-aware verification. |
+| 6. Default classes | `MujocoDefault` nodes, `default_class` and `child_class`, classes in the spec, live class values, importing classes instead of flattening them. |
 
 ## Next
 
 | # | Milestone | Covers | Read from the first pass | Finished when |
 |---|---|---|---|---|
-| 6 | Default classes | `MujocoDefault` nodes. Elements pick a class and inherit its values. The importer keeps the file's classes instead of flattening them (replacing 3b decision 2). | Phase 3.1b: `mujoco_default.cpp`, the `mujoco_element.cpp` changes, and commit `9b5eb91` (import only the classes' own values) | Imported models keep their classes, and verification still matches. |
 | 7 | Actuators | Motor, position and velocity actuators on joints. A control API (`ctrl`, per actuator and in bulk). Force and control limits. | Phase 2.2: `mujoco_actuator.cpp`. The force limits are from Phase 3.7. | The workcell demo drives its arm through actuators instead of setting joint state. |
 | 8 | Sites and sensors | `MujocoSite`, plus a first set of sensors (joint position and velocity, touch, force and torque, frame position and orientation). Their values are read after stepping. | Phase 2.3: `mujoco_site.cpp`, `mujoco_sensor.cpp` | Sensor values match MuJoCo's. Contacts and sensors no longer lag one step behind (see milestone 3, "Up to date after a step"). |
 | 9 | Tendons, constraints and contacts | Fixed and spatial tendons with wrapping. Equality constraints (connect, weld, joint, tendon). Contact exclusions and per-geom contact parameters. | Phase 3.3 (contact part), 3.6, 3.7: `mujoco_tendon.cpp`, `mujoco_equality.cpp`, `mujoco_contact_exclude.cpp` | The first pass's humanoid demo imports and matches. The survey is re-run. |
