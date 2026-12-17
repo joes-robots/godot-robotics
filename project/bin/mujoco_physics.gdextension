@@ -64,29 +64,47 @@ web.wasm32.single.release = "./web/libMUJOCO-PHYSICS.web.template_release.wasm32
 web.wasm32.double.release = "./web/libMUJOCO-PHYSICS.web.template_release.wasm32.double.nothreads.wasm"
 
 [dependencies]
+; Copied beside the game on export: MuJoCo's library, and its license and
+; third-party notices, which must ship with it (Apache 2.0).
 
 linux.x86_64.single.debug = {
-    "res://bin/linux/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : "",
+    "res://bin/linux/mujoco_LICENSE.txt" : "",
+    "res://bin/linux/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 linux.x86_64.double.debug = {
-    "res://bin/linux/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : "",
+    "res://bin/linux/mujoco_LICENSE.txt" : "",
+    "res://bin/linux/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 linux.x86_64.single.release = {
-    "res://bin/linux/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : "",
+    "res://bin/linux/mujoco_LICENSE.txt" : "",
+    "res://bin/linux/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 linux.x86_64.double.release = {
-    "res://bin/linux/libmujoco.so.3.10.0" : ""
+    "res://bin/linux/libmujoco.so.3.10.0" : "",
+    "res://bin/linux/mujoco_LICENSE.txt" : "",
+    "res://bin/linux/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 
 windows.x86_64.single.debug = {
-    "res://bin/windows/mujoco.dll" : ""
+    "res://bin/windows/mujoco.dll" : "",
+    "res://bin/windows/mujoco_LICENSE.txt" : "",
+    "res://bin/windows/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 windows.x86_64.double.debug = {
-    "res://bin/windows/mujoco.dll" : ""
+    "res://bin/windows/mujoco.dll" : "",
+    "res://bin/windows/mujoco_LICENSE.txt" : "",
+    "res://bin/windows/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 windows.x86_64.single.release = {
-    "res://bin/windows/mujoco.dll" : ""
+    "res://bin/windows/mujoco.dll" : "",
+    "res://bin/windows/mujoco_LICENSE.txt" : "",
+    "res://bin/windows/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
 windows.x86_64.double.release = {
-    "res://bin/windows/mujoco.dll" : ""
+    "res://bin/windows/mujoco.dll" : "",
+    "res://bin/windows/mujoco_LICENSE.txt" : "",
+    "res://bin/windows/mujoco_THIRD_PARTY_NOTICES.txt" : ""
 }
