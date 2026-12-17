@@ -208,6 +208,64 @@ Baseline at the end of milestone 3b, on MuJoCo Menagerie (259 files): 13 match, 
 - The sources compiled under MSVC with no changes, and the test suite passed unchanged on Windows 11.
 - **Engine class bindings under MSVC.** godot-cpp 10 fills its table of engine classes (used to wrap objects the engine hands to C++) from an inline static member in each class header. MSVC runs only some of those, leaving out even `Object`, `Resource` and `Mesh`, so an engine-created object (a mesh loaded from disk, the editor's main panel) arrived in C++ as null with "Cannot find instance binding callbacks". `register_engine_class_bindings()` in `src/register_types.cpp` adds the base classes and the classes the extension receives by hand; anything else falls back to its nearest registered parent. `run_tests.sh` fails if the editor run during the import step reports the error.
 
+## Milestone 5: inertia and meshes
+
+| # | Decision | Chosen | Alternative | Why |
+|---|----------|--------|-------------|-----|
+| 1 | Explicit inertia | A `MujocoInertial` node under the body: its position is the center of mass, its rotation the principal axes; `mass` and `inertia` (principal moments) are attributes. | Attributes on `MujocoBody`, as in the first pass and `RigidBody3D`. | Mirrors MJCF's `<inertial>`, and the center of mass can be seen and dragged. |
+| 2 | Where a mesh geom's mesh comes from | Any Godot `Mesh` resource, in the node's frame, converted to MuJoCo's vertices and faces at compile time. | A mesh file path for MuJoCo to load. | Godot draws the same resource; any imported or built mesh works; exports need nothing extra. |
+| 3 | Mesh asset settings | `mesh_inertia` and `max_hull_vertices` on the geom; geoms agreeing on mesh and settings share one asset. | A separate asset node. | MJCF keeps them on the asset, but a geom is where they are edited. |
+| 4 | Saving imported meshes | Binary `.res` files in `<scene>_meshes/` beside the scene. | Embedded in the `.tscn`. | Robot meshes can be tens of MB; text scenes would be slow and noisy. |
+| 5 | The frame of imported meshes | As MuJoCo compiled them: centered on the mesh's center of mass, on its principal axes. | The mesh file's own frame. | Rotating vertices back in single precision moved them by rounding, which changed the convex hull of a mesh with coplanar faces and so its contacts. |
+| 6 | Verifying meshes | What simulation uses: meshes by name and counts, mesh geoms by where their vertices are, inertia as a tensor. | The generic field-by-field comparison. | Normals, texture coordinates, scale, declaration order and the choice of principal axes for a symmetric shape differ without changing behavior. |
+| 7 | Moments on MuJoCo's limit | `inertia` is a `Vector3`; moments that rounding puts a hair past MuJoCo's A + B >= C (by at most a millionth) are lowered to the limit. | Three double-precision attributes. | One vector reads like `RigidBody3D`; only rounding is corrected, a real excess is still refused. |
+| 8 | Scope | Also ellipsoid geoms, mesh inertia modes and `maxhullvert`. | Report them as skipped. | Small, and common in MuJoCo's own models. |
+
+### How decisions 1 and 7 are implemented
+
+- `MujocoInertial::add_to_spec` sets the body's `explicitinertial`, `mass`, `inertia`, `ipos` and `iquat`. A body uses its first inertial; one under the world, under another element, or second in a body is left out with a configuration warning, and the editor draws it gray.
+- Mass and moments are always written, defaulting to 1 kg and 0.01 kg m^2, since MuJoCo's zero is refused for a moving body.
+- Its id is its body's (`find_mujoco_id`, a new `MujocoElement` hook). Mass and moments are live: in a running game they are written into `body_mass` and `body_inertia`, then `refresh_model_constants()` recomputes what MuJoCo derives from them.
+- `MujocoInertialGizmoPlugin` draws the equivalent inertia box (the uniform box with the same mass and moments) and a cross at the center of mass, on top of everything.
+
+### How decisions 2 and 3 are implemented
+
+- `MujocoGeom::mesh_to_mujoco` reads every triangle surface: positions are merged in the order they first appear, converted to MuJoCo's axes, and each triangle's winding turned from Godot's clockwise to MuJoCo's counterclockwise.
+- `add_mesh_asset` looks for an asset already made from the same `Mesh` (tagged with a MuJoCo user value) with the same settings, or adds one named after the mesh, its file, or the geom.
+- A mesh geom without a mesh, or whose mesh has no triangles, is left out with a configuration warning. The geom listens to its mesh's `changed` signal, so editing the resource rebuilds the model.
+- Ellipsoids are drawn as a stretched sphere. Mesh geoms draw their mesh.
+
+### How decisions 4 and 5 are implemented
+
+- The importer adds a `MujocoInertial` for each body whose compiled inertia came from `<inertial>` (every body under `inertiafromgeom="false"`), from `body_ipos`, `body_iquat`, `body_mass` and `body_inertia`, so `fullinertia` arrives as principal moments and a rotated node.
+- Each compiled mesh becomes one `ArrayMesh` (`get_mesh`), with MuJoCo's vertices first and in MuJoCo's order; corners whose normal differs get a copy after them, for shading. The geom node goes at the compiled geom frame.
+- MuJoCo keeps an OBJ file's vertices that share a position, so converting a mesh back can't merge by position. The importer marks each `ArrayMesh` with metadata: how many vertices are MuJoCo's (`mujoco_vertex_count`) and which vertex each later one copies (`mujoco_shading_copy_of`). `mesh_to_mujoco` then gives MuJoCo exactly its own list. An unmarked mesh, or one edited out of the shape its marks describe, is merged by position as before.
+- `save_meshes()` writes them and makes the geoms refer to the files; Import MJCF calls it before saving the scene.
+- Reported: meshes no imported geom uses, a geom's `shellinertia`, the compiler's `inertiagrouprange`.
+
+### How decision 6 is implemented
+
+In `mujoco_compare_models`, before the field-by-field pass, some entries are compared as a whole. Where they agree, the original's numbers stand in for the import's in that pass, so only real differences are reported (see `mujoco_verify.h`):
+
+- Bodies' inertia, as tensors: with two equal principal moments the axes aren't unique.
+- Meshes, matched by name, by vertex and face counts: only those the original's mesh geoms use. A mesh nothing uses, or one only used to fit a primitive geom to (`type="capsule" mesh="..."`, which MuJoCo turns into a capsule but whose geom keeps a link to the mesh), doesn't affect the simulation; that link is ignored too, and the mesh totals (`nmesh`, `nmeshvert`...) aren't compared.
+- Mesh geoms, by where their vertices are in the body.
+- Not a primitive's unused size numbers: a file may give a cylinder three, and MuJoCo keeps the third, though it has no effect and the import has no place for it.
+- Not the convex hull. The vertices, compared to within rounding, fix its shape; what they don't fix is whether qhull counts a point nearly coplanar with a hull face as a hull vertex, and re-centering a rebuilt mesh (MuJoCo moves it by about 1e-9) was enough to change that in 112 Menagerie files, by a few hull vertices out of hundreds. MuJoCo takes no hull from outside, so it can't be made exact. Behavior is still checked by simulating.
+
+### A limit found: single precision and motion that is sensitive to it
+
+Node transforms are single precision, so imported poses are rounded at about the seventh digit. Usually that is far inside the verification tolerance. But a motion that is sensitive to small differences, such as a body landing and tipping over an edge, can amplify it: a test cart with rotated principal axes and its center of mass off its base drifted 0.05 m from the original in 200 steps, while the same cart with its center of mass over its base matched. Verification reports such a model as differing in its simulation; that is a limit of single-precision transforms, not an error in the import.
+
+### Survey
+
+At the end of milestone 5, on MuJoCo Menagerie as cloned on 2026-12-15 (274 files; Windows): **16 match, 230 differ, 28 failed**. The same files before this milestone: 13, 48 and 213, of which 185 were imports whose moving bodies had no mass.
+
+- All 28 failures are files MuJoCo can't load on its own (parts of other models). None is an import that doesn't compile.
+- No differences in meshes, inertia or geom sizes remain.
+- What keeps the rest from matching is what isn't imported yet: materials and geom groups (221 files), actuators (215), sites and keyframes (140), contact exclusions (130), textures (124) and lights (103).
+- Five files differ in simulation, each with contact exclusions, equality constraints, tendons or `condim` left out. The simulation is only compared when both models have the same joints and actuators, so the files missing their actuators aren't simulated; actuators (milestone 7) will bring them into that check.
+
 ## Conventions
 
 - Coordinates: Godot (x, y, z) is MuJoCo (x, -z, y). Godot is y-up, MuJoCo is z-up.
