@@ -8,6 +8,8 @@
 
 # MuJoCo is downloaded by scripts/fetch_mujoco.sh
 /mujoco/
+# ...and its license is copied beside its library by the build
+/project/bin/*/mujoco_*.txt
 MUJOCO_LOG.TXT
 
 # Ignore scons database

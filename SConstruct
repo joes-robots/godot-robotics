@@ -87,5 +87,15 @@ else:
     mujoco_shared = "mujoco/lib/libmujoco.so.{}".format(mujoco_version)
 mujoco_install = env.Install("{}/bin/{}/".format(projectdir, env["platform"]), mujoco_shared)
 
-default_args = [library, copy, mujoco_install]
+# A game that ships MuJoCo's library must ship its license (Apache 2.0) too.
+# They go beside the library under names that say whose they are; the
+# .gdextension file lists them, so Godot's export copies them with it.
+# (The notices file has a .txt extension in the Windows release only.)
+mujoco_notices = "mujoco/THIRD_PARTY_NOTICES.txt" if os.path.isfile("mujoco/THIRD_PARTY_NOTICES.txt") else "mujoco/THIRD_PARTY_NOTICES"
+mujoco_license_install = [
+    env.InstallAs("{}/bin/{}/mujoco_LICENSE.txt".format(projectdir, env["platform"]), "mujoco/LICENSE"),
+    env.InstallAs("{}/bin/{}/mujoco_THIRD_PARTY_NOTICES.txt".format(projectdir, env["platform"]), mujoco_notices),
+]
+
+default_args = [library, copy, mujoco_install, mujoco_license_install]
 Default(*default_args)

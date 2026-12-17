@@ -89,6 +89,6 @@ An earlier attempt at this project is kept under the tag `archive/first-pass`.
 
 ## License
 
-The code in this repository is released into the public domain; see [LICENSE.md](LICENSE.md).
+The code in this repository is released under the MIT License; see [LICENSE.md](LICENSE.md).
 
-MuJoCo is a separate project by Google DeepMind, licensed under Apache 2.0. It is not included in this repository; the build downloads it. The extension is built on [godot-cpp](https://github.com/godotengine/godot-cpp), which is MIT licensed.
+MuJoCo is a separate project by Google DeepMind, licensed under Apache 2.0. It is not included in this repository; the build downloads it. A game exported with this extension ships MuJoCo's library, so it must also carry MuJoCo's license: the build copies it, and MuJoCo's third-party notices, next to the library as `mujoco_LICENSE.txt` and `mujoco_THIRD_PARTY_NOTICES.txt`, and Godot's export puts them beside the game. The extension is built on [godot-cpp](https://github.com/godotengine/godot-cpp), which is MIT licensed.
