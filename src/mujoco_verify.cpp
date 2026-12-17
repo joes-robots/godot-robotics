@@ -287,6 +287,36 @@ void substitute_unused_sizes(Substitutes &r_substitutes, const mjModel *p_a, con
     }
 }
 
+// Joint fields that have no effect: a free joint's axis and range, a ball
+// joint's axis and lower range (it limits only how far it turns, range[1]),
+// and the range of a joint that isn't limited. MuJoCo keeps whatever a class
+// gave them (MJCF's <joint type="free"> takes a class's range, its <freejoint>
+// doesn't), and the import leaves them at MuJoCo's built-in values.
+void substitute_unused_joint_fields(Substitutes &r_substitutes, const mjModel *p_a, const mjModel *p_b)
+{
+    if (p_a->njnt != p_b->njnt) {
+        return;
+    }
+    const size_t n = size_t(p_a->njnt);
+    for (int j = 0; j < p_a->njnt; j++) {
+        const int type = p_a->jnt_type[j];
+        if (type != p_b->jnt_type[j]) {
+            continue; // compared entry by entry, which reports the type
+        }
+        const bool unlimited = !p_a->jnt_limited[j] && !p_b->jnt_limited[j];
+        if (type == mjJNT_FREE || type == mjJNT_BALL) {
+            copy_row(r_substitutes.real("jnt_axis", p_b->jnt_axis, 3 * n), p_a->jnt_axis, j, 3);
+        }
+        if (type == mjJNT_FREE || type == mjJNT_BALL || unlimited) {
+            std::vector<mjtNum> &range = r_substitutes.real("jnt_range", p_b->jnt_range, 2 * n);
+            range[2 * j] = p_a->jnt_range[2 * j];
+            if (type == mjJNT_FREE || unlimited) {
+                range[2 * j + 1] = p_a->jnt_range[2 * j + 1];
+            }
+        }
+    }
+}
+
 // Which of p_b's meshes has the name of each of p_a's, or -1. Meshes are
 // matched by name: a model built from nodes adds them in the order geoms use
 // them, not the order the file declares them.
@@ -468,6 +498,7 @@ Array mujoco_compare_models(const mjModel *p_original, const mjModel *p_other, i
     Substitutes substitutes;
     substitute_body_inertia(substitutes, a, b);
     substitute_unused_sizes(substitutes, a, b);
+    substitute_unused_joint_fields(substitutes, a, b);
     const std::vector<int> mesh_match = match_meshes(a, b);
     compare_meshes(differences, a, b, mesh_match);
     compare_mesh_geoms(differences, substitutes, a, b, mesh_match);

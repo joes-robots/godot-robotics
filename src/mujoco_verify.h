@@ -26,6 +26,9 @@
 //   - primitive geoms' size numbers that their shape doesn't use (a sphere's
 //     second and third), which MJCF allows and MuJoCo keeps, but which have
 //     no effect, are not compared;
+//   - joint fields that have no effect (a free joint's axis and range, a
+//     ball joint's axis and lower range, an unlimited joint's range) are not
+//     compared;
 //   - mesh geoms, by where their vertices are in their body. MuJoCo puts a
 //     mesh geom at its mesh's principal axes, which a symmetric mesh doesn't
 //     pin down, so its pose, size and bounding box can differ.
