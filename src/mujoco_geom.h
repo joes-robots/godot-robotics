@@ -94,10 +94,18 @@ public:
     bool get_draw_shape() const;
 
     // p_mesh's triangles in MuJoCo's form: vertex positions (x, y, z in
-    // MuJoCo's axes, each position once) and faces (three vertex numbers each,
-    // counterclockwise seen from outside). Surfaces that aren't triangles are
-    // left out.
+    // MuJoCo's axes) and faces (three vertex numbers each, counterclockwise
+    // seen from outside). Surfaces that aren't triangles are left out.
+    //
+    // A mesh the importer made says which of its vertices are MuJoCo's (the
+    // first MUJOCO_VERTEX_COUNT_META of them) and which later ones are copies
+    // added for shading (SHADING_COPY_OF_META: for each, the vertex it copies).
+    // Then MuJoCo gets exactly its own vertices back, those that share a
+    // position included. Any other mesh has each position given once, which
+    // folds Godot's per-face copies of a vertex together.
     static void mesh_to_mujoco(const godot::Ref<godot::Mesh> &p_mesh, std::vector<float> &r_vertices, std::vector<int> &r_faces);
+    static constexpr const char *MUJOCO_VERTEX_COUNT_META = "mujoco_vertex_count";
+    static constexpr const char *SHADING_COPY_OF_META = "mujoco_shading_copy_of";
 
     godot::PackedStringArray _get_configuration_warnings() const override;
 

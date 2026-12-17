@@ -524,6 +524,17 @@ Ref<ArrayMesh> MujocoImporter::get_mesh(int p_mesh_id, const mjModel *p_model)
     Ref<ArrayMesh> mesh;
     mesh.instantiate();
     mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+    // MuJoCo keeps vertices that share a position (an OBJ file's often do), so
+    // turning this back into MuJoCo's form can't merge by position. The mesh
+    // says which vertices are MuJoCo's and which are only shading copies; see
+    // MujocoGeom::mesh_to_mujoco.
+    PackedInt32Array copy_of;
+    copy_of.resize(int64_t(copies.size()));
+    for (const auto &copy : copies) {
+        copy_of[copy.second - vertex_count] = copy.first.first;
+    }
+    mesh->set_meta(MujocoGeom::MUJOCO_VERTEX_COUNT_META, vertex_count);
+    mesh->set_meta(MujocoGeom::SHADING_COPY_OF_META, copy_of);
     // MuJoCo names a mesh after its file if the MJCF doesn't name it.
     const char *name = mj_id2name(p_model, mjOBJ_MESH, p_mesh_id);
     mesh->set_name(name && name[0] ? String::utf8(name) : String("mesh") + itos(p_mesh_id));

@@ -321,6 +321,39 @@ void MujocoGeom::mesh_to_mujoco(const Ref<Mesh> &p_mesh, std::vector<float> &r_v
     if (p_mesh.is_null()) {
         return;
     }
+
+    // A mesh the importer made: MuJoCo's own vertices, then shading copies.
+    if (p_mesh->has_meta(MUJOCO_VERTEX_COUNT_META) && p_mesh->get_surface_count() == 1) {
+        const int count = p_mesh->get_meta(MUJOCO_VERTEX_COUNT_META);
+        const PackedInt32Array copy_of = p_mesh->get_meta(SHADING_COPY_OF_META, PackedInt32Array());
+        const Array arrays = p_mesh->surface_get_arrays(0);
+        const PackedVector3Array vertices = arrays[Mesh::ARRAY_VERTEX];
+        const PackedInt32Array indices = arrays[Mesh::ARRAY_INDEX];
+        // Only if it still has the shape the marks describe; an edited mesh
+        // is treated like any other.
+        if (count >= 0 && vertices.size() == count + copy_of.size() && indices.size() % 3 == 0) {
+            for (int i = 0; i < count; i++) {
+                const Vector3 vertex = vertices[i];
+                r_vertices.insert(r_vertices.end(), { vertex.x, -vertex.z, vertex.y }); // Godot (x, y, z) is MuJoCo (x, -z, y)
+            }
+            const auto number = [&](int p_index) { return p_index < count ? p_index : copy_of[p_index - count]; };
+            bool valid = true;
+            for (int64_t c = 0; valid && c < indices.size(); c += 3) {
+                valid = indices[c] >= 0 && indices[c + 1] >= 0 && indices[c + 2] >= 0
+                        && indices[c] < vertices.size() && indices[c + 1] < vertices.size() && indices[c + 2] < vertices.size();
+                if (valid) {
+                    // Clockwise (Godot) to counterclockwise (MuJoCo).
+                    r_faces.insert(r_faces.end(), { number(indices[c]), number(indices[c + 2]), number(indices[c + 1]) });
+                }
+            }
+            if (valid) {
+                return;
+            }
+            r_vertices.clear();
+            r_faces.clear();
+        }
+    }
+
     // Godot keeps a copy of a vertex for every face whose normal or texture
     // coordinates differ at it; MuJoCo wants each position once. Positions are
     // numbered in the order they first appear, which keeps the order of a mesh
