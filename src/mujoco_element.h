@@ -6,6 +6,7 @@
 
 #include "mujoco_attributes.h"
 
+class MujocoDefault;
 class MujocoWorld;
 
 // Base class for every node that becomes part of the MuJoCo model: bodies,
@@ -27,8 +28,9 @@ class MujocoWorld;
 // one member variable each. The element stores only the attributes that were
 // explicitly set on it, in the `overrides` dictionary, the way an MJCF file only
 // lists the attributes written on an element. An attribute that isn't in
-// `overrides` is inherited: for now from MuJoCo's built-in defaults, later from
-// a default class.
+// `overrides` is inherited: from the element's default class (a MujocoDefault)
+// and the classes that class inherits from, else from MuJoCo's built-in
+// defaults.
 //
 //   geom.density = 500     -> overrides = { "density": 500.0 }
 //   geom.density           -> 500 (the override)
@@ -93,14 +95,45 @@ public:
     virtual godot::Transform3D get_spec_transform() const;
 
     // Attributes. See the class comment.
+    bool has_attribute(const godot::StringName &p_name) const;
     bool has_override(const godot::StringName &p_name) const;
     void clear_override(const godot::StringName &p_name);
     godot::Dictionary get_overrides() const;
     void set_overrides(const godot::Dictionary &p_overrides);
+    // The attributes as inspector properties, as this element lists them.
+    void list_attribute_properties(godot::List<godot::PropertyInfo> *r_list) const;
+
+    // Default classes. Which section of a class holds this kind of element's
+    // values ("geom", "joint"), or nullptr if classes don't apply to it.
+    virtual const char *get_class_section() const { return nullptr; }
+    // The class named by `default_class`; empty means "the enclosing bodies'
+    // child_class, else main".
+    void set_default_class(const godot::String &p_class);
+    godot::String get_default_class() const;
+    // The class this element takes its inherited values from, or nullptr.
+    MujocoDefault *get_used_class() const;
+    // Writes this element's own (overridden) values into the matching section
+    // of a MuJoCo class. For the elements a MujocoDefault keeps.
+    virtual void write_class_values(mjsDefault *p_default) const {}
+    // True for the elements a MujocoDefault keeps for its sections.
+    bool is_class_section() const { return class_owner != nullptr; }
+    // Called by the world when a class's value for attribute p_index changed;
+    // if this element inherits it, it takes effect as a change of its own.
+    void inherited_value_changed(int p_index);
+    // Called by the world when classes were added, removed, renamed or
+    // reassigned: what this element inherits may have changed.
+    void classes_changed();
+
+    godot::PackedStringArray _get_configuration_warnings() const override;
 
 protected:
     static void _bind_methods();
     void _notification(int p_what);
+    void _validate_property(godot::PropertyInfo &p_property) const;
+
+    // The MuJoCo class to create this element from in p_spec: its used class's,
+    // else the spec's root class (main, or MuJoCo's built-ins without one).
+    mjsDefault *get_spec_class(mjSpec *p_spec) const;
 
     // Asks the world to recompile. Subclasses call this from property setters.
     void request_recompile();
@@ -123,8 +156,10 @@ protected:
     int find_attribute(const godot::StringName &p_name) const;
     // Fetches attribute p_index's override. Returns false if it has none.
     bool get_override(int p_index, godot::Variant &r_value) const;
-    // Attribute p_index's value in effect: its override, or else what it inherits.
+    // Attribute p_index's value in effect: its override, or else what it
+    // inherits (from its classes, else the built-in defaults).
     godot::Variant get_attribute(int p_index) const;
+    godot::StringName get_attribute_name(int p_index) const;
     // "Live" attributes. Most attribute changes mean rebuilding the model, which
     // restarts the simulation. Some attributes are plain numbers in the compiled
     // model that can simply be overwritten while it runs. For those, a subclass
@@ -159,6 +194,15 @@ protected:
     bool _property_get_revert(const godot::StringName &p_name, godot::Variant &r_value) const;
 
 private:
+    friend class MujocoDefault;
+    // Set on the elements a MujocoDefault keeps for its sections. They inherit
+    // from that class's parent, and report changes to the class.
+    MujocoDefault *class_owner = nullptr;
+    // `default_class`.
+    godot::String default_class;
+    // Finds attribute p_index's value in the classes this element inherits from.
+    bool get_class_value(int p_index, godot::Variant &r_value) const;
+
     int mujoco_id = -1;
     // The `mujoco_name` property; empty means "use the node path".
     godot::String mujoco_name_override;

@@ -159,9 +159,10 @@ bool MujocoGeom::applies(int p_index) const
 
 // Size and mesh attributes of other shapes are hidden, not grayed out: they are
 // alternatives to one another, and listing them all would bury the ones in use.
+// A class shows them all: it may be used by geoms of any shape.
 void MujocoGeom::customize_attribute_property(int p_index, PropertyInfo &r_property) const
 {
-    if (!applies(p_index)) {
+    if (!applies(p_index) && !is_class_section()) {
         r_property.usage = PROPERTY_USAGE_NONE;
     }
 }
@@ -505,8 +506,9 @@ mjsBody *MujocoGeom::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transfor
         }
     }
 
-    // The new geom starts with MuJoCo's defaults for everything.
-    mjsGeom *geom = mjs_addGeom(p_body, nullptr);
+    // The new geom starts with its class's values for everything (or MuJoCo's
+    // built-in defaults, without classes).
+    mjsGeom *geom = mjs_addGeom(p_body, get_spec_class(p_spec));
     mjs_setName(geom->element, get_mujoco_name().utf8().get_data());
     // For a mesh, this places the mesh's own origin and axes (those of its
     // vertices); MuJoCo moves the compiled geom to the mesh's center of mass.
@@ -534,6 +536,18 @@ mjsBody *MujocoGeom::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transfor
 
     // A geom can't contain other elements.
     return nullptr;
+}
+
+// A class's geom values, into a MuJoCo class: its own values only; the rest it
+// has from its parent class already.
+void MujocoGeom::write_class_values(mjsDefault *p_default) const
+{
+    for (int i = 0; i < ATTRIBUTE_COUNT; i++) {
+        Variant value;
+        if (get_override(i, value)) {
+            write(*p_default->geom, i, value); // the mesh attributes are on the asset, so nothing
+        }
+    }
 }
 
 // ---- Drawing ----

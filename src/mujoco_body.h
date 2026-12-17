@@ -12,6 +12,10 @@
 // Its mass and inertia come from its geoms, unless a MujocoInertial under it
 // gives them explicitly.
 //
+// child_class (MJCF's childclass): the default class used by the geoms and
+// joints below this body, nested bodies included, that don't name their own
+// (see MujocoDefault). Empty: they use the class of a body further up, or main.
+//
 // Attributes (see MujocoElement for how they are stored):
 //
 //   mocap   a "motion capture" body: it is not simulated, it goes exactly where
@@ -63,6 +67,9 @@ public:
     godot::Vector3 get_linear_velocity() const;
     godot::Vector3 get_angular_velocity() const;
 
+    void set_child_class(const godot::String &p_class);
+    godot::String get_child_class() const;
+
 protected:
     static void _bind_methods();
     void _get_property_list(godot::List<godot::PropertyInfo> *r_list) const;
@@ -73,6 +80,9 @@ protected:
     void transform_changed_by_user() override;
 
 private:
+    // `child_class`.
+    godot::String child_class;
+
     // True once the simulation has moved this node away from its rest pose.
     bool simulated = false;
     // The node's transform before the simulation first moved it.

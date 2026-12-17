@@ -1,5 +1,7 @@
 #pragma once
 
+#include <map>
+
 #include <memory>
 #include <vector>
 
@@ -53,6 +55,18 @@ public:
     godot::PackedFloat64Array get_qvel() const;
     void set_qvel(const godot::PackedFloat64Array &p_qvel);
 
+    // Default classes (see MujocoDefault). The class called p_name, or nullptr.
+    class MujocoDefault *find_default_class(const godot::String &p_name) const;
+    // The root class: a class directly under this world called "main", or nullptr.
+    class MujocoDefault *get_main_class() const;
+    godot::PackedStringArray get_default_class_names() const;
+    // To be called when classes are added, removed, renamed or moved, or an
+    // element's or body's choice of class changes.
+    void default_classes_changed();
+    // To be called by a class when its value for one attribute of a section
+    // changed: passes it on to the elements that inherit it.
+    void class_value_changed(const class MujocoDefault *p_class, const godot::String &p_section, int p_index);
+
     // Simulating
     void step(int p_steps = 1);
     void reset();
@@ -85,6 +99,11 @@ protected:
 
     // Mujoco-specific
     void add_children_to_spec(godot::Node *p_node, mjSpec *p_spec, mjsBody *p_body, const godot::Transform3D &p_transform) const;
+    void add_classes_to_spec(mjSpec *p_spec) const;
+    void add_class_to_spec(class MujocoDefault *p_class, mjSpec *p_spec, mjsDefault *p_parent) const;
+    // Calls p_function on every element below p_node (not in nested worlds).
+    template <typename F>
+    void for_each_element(godot::Node *p_node, const F &p_function);
     void handle_failure(const mjSpec *p_spec);
     void compile_if_pending();
     void assign_ids(godot::Node *p_node);
@@ -117,6 +136,12 @@ private:
     // True after MuJoCo reported an error while stepping. Stepping stays off
     // until reset() or a successful compile.
     bool simulation_error = false;
+
+    // Class name -> class node, rebuilt when classes change (classes_dirty).
+    // Held by instance id, so a freed class is noticed.
+    mutable std::map<godot::String, uint64_t> class_cache;
+    mutable bool classes_dirty = true;
+    void rebuild_class_cache() const;
 
     // The option values, in MuJoCo's own struct and conventions. This is where
     // they live: compile() copies them into the spec, and a change is also

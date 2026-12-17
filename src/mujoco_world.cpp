@@ -8,6 +8,7 @@
 
 #include "mujoco_body.h"
 #include "mujoco_convert.h"
+#include "mujoco_default.h"
 #include "mujoco_element.h"
 #include "mujoco_options.h"
 #include "register_types.h"
@@ -45,6 +46,10 @@ void MujocoWorld::_bind_methods()
     ClassDB::bind_method(D_METHOD("set_paused", "paused"), &MujocoWorld::set_paused);
     ClassDB::bind_method(D_METHOD("is_paused"), &MujocoWorld::is_paused);
     ADD_PROPERTY(PropertyInfo(Variant::BOOL, "paused"), "set_paused", "is_paused");
+
+    ClassDB::bind_method(D_METHOD("find_default_class", "name"), &MujocoWorld::find_default_class);
+    ClassDB::bind_method(D_METHOD("get_main_class"), &MujocoWorld::get_main_class);
+    ClassDB::bind_method(D_METHOD("get_default_class_names"), &MujocoWorld::get_default_class_names);
 
     ClassDB::bind_method(D_METHOD("get_qpos"), &MujocoWorld::get_qpos);
     ClassDB::bind_method(D_METHOD("set_qpos", "qpos"), &MujocoWorld::set_qpos);
@@ -104,6 +109,9 @@ bool MujocoWorld::compile()
     // Angles given to the spec (joint ranges and the like) are in radians.
     // MuJoCo's default here is degrees, for the benefit of hand-written MJCF.
     new_spec->compiler.degree = 0;
+
+    // Classes first: elements are created from them.
+    add_classes_to_spec(new_spec.get());
 
     // Every spec starts with one body, called "world": the fixed root that
     // everything else hangs off.
@@ -181,6 +189,145 @@ void MujocoWorld::add_children_to_spec(Node *p_node, mjSpec *p_spec, mjsBody *p_
         } else {
             // Any other node is just grouping: look through it.
             add_children_to_spec(child, p_spec, p_body, transform);
+        }
+    }
+}
+
+// ---- Default classes ----
+
+// Classes are directly under the world or nested in one another. The first
+// class with a name wins; another of the same name is ignored (and warns).
+void MujocoWorld::rebuild_class_cache() const
+{
+    class_cache.clear();
+    std::vector<const Node *> pending = { this };
+    while (!pending.empty()) {
+        const Node *node = pending.back();
+        pending.pop_back();
+        // Children in reverse, so the first child is looked at first.
+        for (int i = node->get_child_count() - 1; i >= 0; i--) {
+            if (const MujocoDefault *c = Object::cast_to<MujocoDefault>(node->get_child(i))) {
+                pending.push_back(c);
+            }
+        }
+        if (const MujocoDefault *c = Object::cast_to<MujocoDefault>(node)) {
+            class_cache.emplace(c->get_class_name(), c->get_instance_id());
+        }
+    }
+    classes_dirty = false;
+}
+
+MujocoDefault *MujocoWorld::find_default_class(const String &p_name) const
+{
+    if (classes_dirty) {
+        rebuild_class_cache();
+    }
+    const auto it = class_cache.find(p_name);
+    return it != class_cache.end() ? Object::cast_to<MujocoDefault>(ObjectDB::get_instance(it->second)) : nullptr;
+}
+
+MujocoDefault *MujocoWorld::get_main_class() const
+{
+    MujocoDefault *main_class = find_default_class("main");
+    return main_class && main_class->is_main() ? main_class : nullptr;
+}
+
+PackedStringArray MujocoWorld::get_default_class_names() const
+{
+    if (classes_dirty) {
+        rebuild_class_cache();
+    }
+    PackedStringArray names;
+    for (const auto &entry : class_cache) {
+        names.push_back(entry.first);
+    }
+    return names;
+}
+
+template <typename F>
+void MujocoWorld::for_each_element(Node *p_node, const F &p_function)
+{
+    for (int i = 0; i < p_node->get_child_count(); i++) {
+        Node *child = p_node->get_child(i);
+        if (Object::cast_to<MujocoWorld>(child)) {
+            continue;
+        }
+        if (MujocoElement *element = Object::cast_to<MujocoElement>(child)) {
+            p_function(element);
+        }
+        for_each_element(child, p_function);
+    }
+}
+
+void MujocoWorld::default_classes_changed()
+{
+    classes_dirty = true;
+    request_recompile();
+    // What elements inherit, and which classes clash, may have changed.
+    for_each_element(this, [](MujocoElement *p_element) { p_element->classes_changed(); });
+    std::vector<Node *> pending = { this };
+    while (!pending.empty()) {
+        Node *node = pending.back();
+        pending.pop_back();
+        for (int i = 0; i < node->get_child_count(); i++) {
+            if (MujocoDefault *c = Object::cast_to<MujocoDefault>(node->get_child(i))) {
+                c->update_configuration_warnings();
+                pending.push_back(c);
+            }
+        }
+    }
+}
+
+void MujocoWorld::class_value_changed(const MujocoDefault *p_class, const String &p_section, int p_index)
+{
+    // The class itself is part of the spec, for to_mjcf(); in the editor the
+    // model is rebuilt anyway. In a running game, elements take the change
+    // live where they can (inherited_value_changed), so the spec's copy of the
+    // class waits for the next rebuild.
+    if (Engine::get_singleton()->is_editor_hint()) {
+        request_recompile();
+    }
+    for_each_element(this, [&](MujocoElement *p_element) {
+        const MujocoDefault *used = p_element->get_used_class();
+        if (used && p_section == p_element->get_class_section() && used->inherits_from(p_class)) {
+            p_element->inherited_value_changed(p_index);
+        }
+    });
+}
+
+void MujocoWorld::add_classes_to_spec(mjSpec *p_spec) const
+{
+    // main is MuJoCo's root class, which every spec has. It goes first: a new
+    // class starts as a copy of its parent.
+    if (const MujocoDefault *main_class = get_main_class()) {
+        main_class->write_to_spec(mjs_getSpecDefault(p_spec));
+    }
+    for (int i = 0; i < get_child_count(); i++) {
+        if (MujocoDefault *c = Object::cast_to<MujocoDefault>(get_child(i))) {
+            add_class_to_spec(c, p_spec, nullptr);
+        }
+    }
+}
+
+// Adds p_class and the classes in it. p_parent is the MuJoCo class of the
+// class it is in; nullptr for the root class.
+void MujocoWorld::add_class_to_spec(MujocoDefault *p_class, mjSpec *p_spec, mjsDefault *p_parent) const
+{
+    mjsDefault *added = nullptr;
+    if (p_class->is_main()) {
+        added = mjs_getSpecDefault(p_spec); // written already
+    } else if (find_default_class(p_class->get_class_name()) == p_class) {
+        added = mjs_addDefault(p_spec, p_class->get_class_name().utf8().get_data(), p_parent);
+        if (added) {
+            p_class->write_to_spec(added);
+        }
+    }
+    if (!added) {
+        return; // a second class of the same name: ignored, with what is in it
+    }
+    for (int i = 0; i < p_class->get_child_count(); i++) {
+        if (MujocoDefault *c = Object::cast_to<MujocoDefault>(p_class->get_child(i))) {
+            add_class_to_spec(c, p_spec, added);
         }
     }
 }

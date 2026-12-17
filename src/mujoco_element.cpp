@@ -4,6 +4,8 @@
 
 #include <godot_cpp/classes/engine.hpp>
 
+#include "mujoco_body.h"
+#include "mujoco_default.h"
 #include "mujoco_world.h"
 
 using namespace godot;
@@ -30,6 +32,127 @@ void MujocoElement::_bind_methods()
     // The one property that is saved. NO_EDITOR means "stored, but not shown in
     // the inspector": the inspector shows the individual attributes instead.
     ADD_PROPERTY(PropertyInfo(Variant::DICTIONARY, "overrides", PROPERTY_HINT_NONE, "", PROPERTY_USAGE_NO_EDITOR), "set_overrides", "get_overrides");
+
+    ClassDB::bind_method(D_METHOD("set_default_class", "class"), &MujocoElement::set_default_class);
+    ClassDB::bind_method(D_METHOD("get_default_class"), &MujocoElement::get_default_class);
+    ClassDB::bind_method(D_METHOD("get_used_class"), &MujocoElement::get_used_class);
+    ADD_PROPERTY(PropertyInfo(Variant::STRING, "default_class", PROPERTY_HINT_PLACEHOLDER_TEXT, "The body's child_class, else main"), "set_default_class", "get_default_class");
+}
+
+// ---- Default classes ----
+
+void MujocoElement::set_default_class(const String &p_class)
+{
+    default_class = p_class;
+    if (MujocoWorld *world = get_world()) {
+        world->default_classes_changed();
+    }
+}
+
+String MujocoElement::get_default_class() const
+{
+    return default_class;
+}
+
+MujocoDefault *MujocoElement::get_used_class() const
+{
+    const MujocoWorld *world = get_world();
+    if (!world || class_owner || !get_class_section()) {
+        return nullptr;
+    }
+    // The element's own class, else the nearest enclosing body's child class.
+    String name = default_class;
+    for (const Node *node = get_parent(); name.is_empty() && node && node != world; node = node->get_parent()) {
+        if (const MujocoBody *body = Object::cast_to<MujocoBody>(node)) {
+            name = body->get_child_class();
+        }
+    }
+    if (!name.is_empty()) {
+        if (MujocoDefault *found = world->find_default_class(name)) {
+            return found;
+        }
+        // An unknown class: the configuration warning says so; main is used.
+    }
+    return world->get_main_class();
+}
+
+bool MujocoElement::get_class_value(int p_index, Variant &r_value) const
+{
+    const char *section = get_class_section();
+    if (!section) {
+        return false;
+    }
+    // A class's own section inherits from the class's parent.
+    const MujocoDefault *c = class_owner ? class_owner->get_parent_class() : get_used_class();
+    for (; c; c = c->get_parent_class()) {
+        if (c->get_section(section)->get_override(p_index, r_value)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+mjsDefault *MujocoElement::get_spec_class(mjSpec *p_spec) const
+{
+    // Always a class, never nullptr: given none, MuJoCo would take the body's
+    // childclass, which an element's own default_class may differ from.
+    const MujocoDefault *used = get_used_class();
+    mjsDefault *found = used && !used->is_main() ? mjs_findDefault(p_spec, used->get_class_name().utf8().get_data()) : nullptr;
+    return found ? found : mjs_getSpecDefault(p_spec); // the root class, which is main
+}
+
+void MujocoElement::inherited_value_changed(int p_index)
+{
+    if (has_override(get_attribute_name(p_index))) {
+        return; // this element sets its own value
+    }
+    apply_attribute_change(p_index);
+    attributes_changed();
+    notify_property_list_changed();
+}
+
+void MujocoElement::classes_changed()
+{
+    update_configuration_warnings();
+    attributes_changed();
+    notify_property_list_changed();
+}
+
+PackedStringArray MujocoElement::_get_configuration_warnings() const
+{
+    PackedStringArray warnings = Node3D::_get_configuration_warnings();
+    const MujocoWorld *world = get_world();
+    if (world && get_class_section() && !default_class.is_empty() && !world->find_default_class(default_class)) {
+        warnings.push_back(String("There is no default class \"") + default_class + String("\" in this world; main is used instead."));
+    }
+    return warnings;
+}
+
+void MujocoElement::_validate_property(PropertyInfo &p_property) const
+{
+    if (p_property.name != StringName("default_class")) {
+        return;
+    }
+    // Bodies have no class; nor do a class's own sections.
+    if (!get_class_section() || class_owner) {
+        p_property.usage = PROPERTY_USAGE_NONE;
+        return;
+    }
+    // Suggest the world's classes.
+    if (const MujocoWorld *world = get_world()) {
+        p_property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
+        p_property.hint_string = String(",").join(world->get_default_class_names());
+    }
+}
+
+void MujocoElement::list_attribute_properties(List<PropertyInfo> *r_list) const
+{
+    get_attribute_property_list(r_list);
+}
+
+bool MujocoElement::has_attribute(const StringName &p_name) const
+{
+    return find_attribute(p_name) >= 0;
 }
 
 MujocoWorld *MujocoElement::get_world() const
@@ -165,10 +288,16 @@ bool MujocoElement::get_override(int p_index, Variant &r_value) const
 Variant MujocoElement::get_attribute(int p_index) const
 {
     Variant value;
-    if (!get_override(p_index, value)) {
+    if (!get_override(p_index, value) && !get_class_value(p_index, value)) {
         value = get_inherited_value(p_index);
     }
     return value;
+}
+
+StringName MujocoElement::get_attribute_name(int p_index) const
+{
+    int count = 0;
+    return get_attribute_table(count)[p_index].name;
 }
 
 void MujocoElement::attributes_changed()
@@ -182,6 +311,11 @@ bool MujocoElement::write_live(int p_index, MujocoWorld &p_world) const
 
 void MujocoElement::apply_attribute_change(int p_index)
 {
+    // A class's own section: the class passes the change on to its elements.
+    if (class_owner) {
+        class_owner->section_value_changed(this, p_index);
+        return;
+    }
     // In the editor nothing is simulating, so there is no state to protect:
     // always rebuild, which also keeps the exported model exact.
     MujocoWorld *world = get_world();

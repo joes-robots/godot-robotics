@@ -3,6 +3,7 @@
 #include <godot_cpp/classes/engine.hpp>
 
 #include "mujoco_convert.h"
+#include "mujoco_default.h"
 #include "mujoco_world.h"
 
 using namespace godot;
@@ -31,6 +32,9 @@ void MujocoBody::_bind_methods()
     ClassDB::bind_method(D_METHOD("get_applied_torque"), &MujocoBody::get_applied_torque);
     ClassDB::bind_method(D_METHOD("get_linear_velocity"), &MujocoBody::get_linear_velocity);
     ClassDB::bind_method(D_METHOD("get_angular_velocity"), &MujocoBody::get_angular_velocity);
+    ClassDB::bind_method(D_METHOD("set_child_class", "class"), &MujocoBody::set_child_class);
+    ClassDB::bind_method(D_METHOD("get_child_class"), &MujocoBody::get_child_class);
+    ADD_PROPERTY(PropertyInfo(Variant::STRING, "child_class", PROPERTY_HINT_PLACEHOLDER_TEXT, "A body above's, else main"), "set_child_class", "get_child_class");
 
     // State, not settings: shown in the inspector but never saved.
     ADD_GROUP("Simulation State", "");
@@ -88,6 +92,13 @@ mjsBody *MujocoBody::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transfor
         if (get_override(i, value)) {
             write(*body, i, value);
         }
+    }
+
+    // Elements are created from their class anyway; this is for to_mjcf().
+    // MuJoCo refuses a class it doesn't know, so only a class that exists.
+    const MujocoWorld *world = get_world();
+    if (!child_class.is_empty() && world && world->find_default_class(child_class)) {
+        mjs_setString(body->childclass, child_class.utf8().get_data());
     }
 
     // This node's children are added to the new body.
@@ -220,9 +231,30 @@ Vector3 MujocoBody::get_angular_velocity() const
     return to_global.xform(mujoco_convert::to_godot(&velocity[0]));
 }
 
+void MujocoBody::set_child_class(const String &p_class)
+{
+    child_class = p_class;
+    if (MujocoWorld *world = get_world()) {
+        world->default_classes_changed();
+    }
+}
+
+String MujocoBody::get_child_class() const
+{
+    return child_class;
+}
+
 // The state properties are grayed out in the editor, where nothing is simulating.
+// child_class suggests the world's classes.
 void MujocoBody::_validate_property(PropertyInfo &p_property) const
 {
+    if (p_property.name == StringName("child_class")) {
+        if (const MujocoWorld *world = get_world()) {
+            p_property.hint = PROPERTY_HINT_ENUM_SUGGESTION;
+            p_property.hint_string = String(",").join(world->get_default_class_names());
+        }
+        return;
+    }
     if (p_property.name != StringName("applied_force") && p_property.name != StringName("applied_torque")) {
         return;
     }

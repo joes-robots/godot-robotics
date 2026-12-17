@@ -117,8 +117,9 @@ bool MujocoJoint::applies(int p_index) const
 
 void MujocoJoint::customize_attribute_property(int p_index, PropertyInfo &r_property) const
 {
-    // Grayed out: shown, but not editable.
-    if (!applies(p_index)) {
+    // Grayed out: shown, but not editable. Not in a class, whose joints may be
+    // of any type.
+    if (!applies(p_index) && !is_class_section()) {
         r_property.usage |= PROPERTY_USAGE_READ_ONLY;
     }
 
@@ -222,7 +223,9 @@ Variant MujocoJoint::get_inherited_value(int p_index) const
 
 mjsBody *MujocoJoint::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transform3D &p_transform) const
 {
-    mjsJoint *joint = mjs_addJoint(p_body, nullptr);
+    // The new joint starts with its class's values (or MuJoCo's built-in
+    // defaults, without classes); only its own values are written below.
+    mjsJoint *joint = mjs_addJoint(p_body, get_spec_class(p_spec));
     mjs_setName(joint->element, get_mujoco_name().utf8().get_data());
     // The node's position is the joint's anchor point in its body.
     mujoco_convert::to_mujoco(p_transform.origin, joint->pos);
@@ -255,6 +258,17 @@ mjsBody *MujocoJoint::add_to_spec(mjSpec *p_spec, mjsBody *p_body, const Transfo
 
     // A joint can't contain other elements.
     return nullptr;
+}
+
+// A class's joint values, into a MuJoCo class: its own values only.
+void MujocoJoint::write_class_values(mjsDefault *p_default) const
+{
+    for (int i = 0; i < ATTRIBUTE_COUNT; i++) {
+        Variant value;
+        if (get_override(i, value)) {
+            write(*p_default->joint, i, value);
+        }
+    }
 }
 
 // ---- Editor gizmo ----

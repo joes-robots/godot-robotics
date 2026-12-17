@@ -46,6 +46,8 @@ public:
 
     mjsBody *add_to_spec(mjSpec *p_spec, mjsBody *p_body, const godot::Transform3D &p_transform) const override;
     mjtObj get_mujoco_type() const override { return mjOBJ_JOINT; }
+    const char *get_class_section() const override { return "joint"; }
+    void write_class_values(mjsDefault *p_default) const override;
 
     // The joint's state in the running simulation, for hinge and slide joints,
     // which have a single number each: an angle in radians, or a distance in
